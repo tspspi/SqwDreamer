@@ -422,6 +422,31 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_native_worker_imports_correct_package_when_embedded_elsewhere(self):
+        import subprocess,sys
+        engine=self.engine()
+        working=self.root/'embedding';working.mkdir()
+        decoy=working/'sqwdreamer';decoy.mkdir()
+        (decoy/'__init__.py').write_text('')
+        (decoy/'native.py').write_text("raise RuntimeError('wrong worker package')\n")
+        source_root=str(Path(__file__).resolve().parents[1])
+        script="""import sys,json
+sys.path.insert(0,sys.argv[1])
+from sqwdreamer.store import Store
+from sqwdreamer.native import run_job
+s=Store(sys.argv[2])
+with s.lock():
+    receipt=run_job(s,sys.argv[3],'unit-worker-import',[sys.executable,'-c','print(\"authored subprocess fixture\")'],10)
+print(json.dumps(receipt));s.close()
+"""
+        result=subprocess.run([sys.executable,'-c',script,source_root,str(engine.store.root),engine.rid],cwd=working,capture_output=True,text=True,timeout=20)
+        self.assertEqual(result.returncode,0,result.stderr)
+        receipt=json.loads(result.stdout)
+        self.assertEqual(receipt['returncode'],0)
+        job=engine.store.root/engine.rid/'jobs'/receipt['key']
+        self.assertIn('authored subprocess fixture',(job/'stdout.log').read_text())
+        self.assertEqual((job/'worker.stderr.log').read_text(),'')
+
     def test_frozen_source_and_workers_keep_working_directory_without_importing_checkout(self):
         import subprocess
         from sqwdreamer.recovery import resume_saved

@@ -10,7 +10,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 66 local tests
+Status reconciled against the implementation on 8 December 2026: 67 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.
@@ -36,7 +36,8 @@ runs do not establish native model quality or hardware capacity.
 - [x] Compare one observed arithmetic failure with matching question, seed and settings across resident GPU and isolated CPU; preserve both replies and the failed collection. This does not qualify either path's reasoning accuracy or attribute a root cause.
 - [ ] Qualify the complete collected-batch -> native update -> cold evaluation -> recorded decision path using the current implementation.
 - [x] Add source-linked, report-only reevaluation of a verified native update without retraining or copying weights; test repeat calls, source/policy hash checks, separate budgets and preservation of failed source evaluations.
-- [ ] Qualify the preserved candidate through a new recorded evaluation trial after the strict host-wide pageout stop.
+- [x] Qualify the preserved candidate through a new source-linked native cold original/parent/candidate evaluation and report-only decision after the strict pageout stop; the one-question mechanical check is not evidence of reasoning improvement.
+- [x] Bind native Python job workers to the coordinator package explicitly when embedded outside the checkout; retain worker bootstrap logs and missing-receipt exit metadata without assuming native completion.
 - [ ] Exercise learning-strand handoff and recovery across at least two small cumulative-refit rounds; observation-strand scheduling already has local tests.
 - [ ] Run a representative collection/training pilot to measure usable batch size, memory, throughput and evaluation reserve before committing to a deadline schedule.
 - [ ] Jointly select the initial topic/condition and bounded run plan before launching the real experiments.
@@ -176,6 +177,7 @@ with inspection, interruption recovery and rollback evidence.
 ## 7. ARA and later full fine-tuning
 
 - [ ] Resolve actual native ARA objective, data units, application sites, preservation checks and continuation semantics.
+- [x] Enumerate ARA-admitted tensor names/shapes through SQW metadata APIs and validate authored positive/negative native records for both variants; no capture/fitting/application qualification is implied.
 - [ ] Implement ARA-specific export/configuration through StreamyQwen, with capability validation separate from LoRA.
 - [ ] Qualify tiny ARA train/apply/reload probes for standard and abliterated 35B on supported resources.
 - [ ] Expose mode selection without assuming identical objectives or dataset schemas across modes.

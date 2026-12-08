@@ -140,14 +140,21 @@ def run_job(store,rid,stage,argv,timeout):
     atomic(spec,payload)
     with store.db:
         store.db.execute("INSERT INTO jobs VALUES(?,?,?,'launching',?)",(key,rid,stage,canonical(payload)))
-    process = subprocess.Popen([sys.executable,'-m','sqwdreamer.native',str(spec)],stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+    environment=dict(os.environ)
+    source_root=str(Path(__file__).resolve().parent.parent)
+    environment['PYTHONPATH']=source_root+(os.pathsep+environment['PYTHONPATH'] if environment.get('PYTHONPATH') else '')
+    environment['PYTHONSAFEPATH']='1'
+    with open(root/'worker.stdout.log','ab') as out,open(root/'worker.stderr.log','ab') as err:
+        process = subprocess.Popen([sys.executable,'-m','sqwdreamer.native',str(spec)],stdin=subprocess.DEVNULL,
+                                   stdout=out,stderr=err,start_new_session=True,env=environment)
     payload['worker_pid'] = process.pid
     with store.db:
         store.db.execute("UPDATE jobs SET status='running',payload=? WHERE key=?",(canonical(payload),key))
     while process.poll() is None:
         time.sleep(0.25)
     if not receipt.exists():
+        atomic(root/'worker-exit.json',{'worker_pid':process.pid,'returncode':process.returncode,
+                                       'native_completion':'unknown; no receipt','time':time.time()})
         raise Halt('native worker exited without a receipt; inspect logs, never relaunch blindly')
     return run_job(store,rid,stage,argv,timeout)
 

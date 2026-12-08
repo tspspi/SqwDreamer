@@ -4,6 +4,7 @@
 #include "package_metadata.h"
 #include "lora_tokenizer_identity.h"
 #include "lora_chat_labels.h"
+#include "ara_configuration.h"
 #include "streamyqwen/tokenizer.h"
 #include "streamyqwen/json.h"
 #include <stdint.h>
@@ -16,7 +17,7 @@
 #define INPUT_LIMIT 65536U
 #define TOKEN_LIMIT 16384U
 typedef struct request {
-    int sampling,labeling;
+    int sampling,labeling,listing;
     uint64_t state;
     size_t count, bytes;
     unsigned char *input;
@@ -88,6 +89,26 @@ static int audit_labels(const sqw_package *p,request *r,const char *identity) {
     return rc||ferror(stdout);
 }
 
+static int list_modules(const sqw_package *package,const char *identity) {
+    if(package->resident_tensor_entries>100000U)return 1;
+    fputs("{\"helper\":\"sqwdreamer-tokenizer-v1\",\"operation\":\"ara_modules\",\"weights_read\":false,\"tokenizer_identity\":",stdout);
+    if(print_name(identity))return 1;
+    fputs(",\"modules\":[",stdout);
+    size_t count=0;
+    for(size_t i=0;i<package->resident_tensor_entries;i++) {
+        const sqw_tensor_entry *entry=sqw_package_tensor_entry(package->resident_tensors,package->resident_tensor_entries,i);
+        if(!entry)return 1;
+        if(entry->shape_rank!=2||!sqw_ara_configuration_target_supported(entry->canonical_name))continue;
+        if(!entry->shape_dims[0]||!entry->shape_dims[1])return 1;
+        if(count++)putchar(',');
+        fputs("{\"tensor\":",stdout);
+        if(print_name(entry->canonical_name))return 1;
+        printf(",\"inputs\":%zu,\"outputs\":%zu}",entry->shape_dims[1],entry->shape_dims[0]);
+    }
+    printf("],\"count\":%zu}\n",count);
+    return ferror(stdout)?1:0;
+}
+
 static int visit(const sqw_package *package,void *data) {
     request *r=data;
     size_t n=package->manifest.vocab_size;
@@ -95,6 +116,7 @@ static int visit(const sqw_package *package,void *data) {
     char identity[SQW_LORA_TOKENIZER_ID_SIZE];
     sqw_lora_tokenizer_identity_limits limits={10000000U,134217728U};
     if(sqw_lora_tokenizer_identity(package,&limits,identity,sizeof identity,NULL,NULL))return 1;
+    if(r->listing)return list_modules(package,identity);
     if(r->labeling)return audit_labels(package,r,identity);
     unsigned char *allowed=malloc(n);
     size_t *pool=malloc(n*sizeof(*pool));
@@ -176,6 +198,8 @@ int main(int argc,char **argv) {
         uint64_t count=0;
         if(number(argv[3],&r.state)||number(argv[4],&count)||count<4||count>64)return 2;
         r.sampling=1;r.count=(size_t)count;
+    }else if(argc==3&&!strcmp(argv[2],"modules")) {
+        r.listing=1;
     }else if(argc==3&&(!strcmp(argv[2],"encode")||!strcmp(argv[2],"labels"))) {
         r.labeling=!strcmp(argv[2],"labels");
         r.input=malloc(INPUT_LIMIT+1);
@@ -183,7 +207,7 @@ int main(int argc,char **argv) {
         r.bytes=fread(r.input,1,INPUT_LIMIT+1,stdin);
         if(ferror(stdin)||r.bytes>INPUT_LIMIT){free(r.input);return 2;}
     }else {
-        fputs("usage: sqwdreamer-tokenizer PACKAGE sample SEED COUNT | PACKAGE encode|labels < INPUT\n",stderr);
+        fputs("usage: sqwdreamer-tokenizer PACKAGE sample SEED COUNT | PACKAGE modules | PACKAGE encode|labels < INPUT\n",stderr);
         return 2;
     }
     int result=sqw_private_package_visit_metadata(argv[1],visit,&r);

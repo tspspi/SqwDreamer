@@ -32,6 +32,7 @@ The helper protocol is bounded:
 local/sqwdreamer-tokenizer /PATH/TO/PACKAGE sample 71403 16
 printf '%s' 'A text fragment' | local/sqwdreamer-tokenizer /PATH/TO/PACKAGE encode
 local/sqwdreamer-tokenizer /PATH/TO/PACKAGE labels < local/training-row.jsonl
+local/sqwdreamer-tokenizer /PATH/TO/PACKAGE modules
 ```
 
 Configure a local command as `["/PATH/TO/HELPER", "/PATH/TO/PACKAGE"]`, or an
@@ -46,6 +47,13 @@ the helper/package command to audit the first frozen dataset row before LoRA
 training. The default `require_mask_audit: true` refuses training without it.
 This structural fixture audit does not establish semantic correctness of every
 dataset row or qualify a different training objective.
+
+`modules` enumerates resident two-dimensional tensors admitted by SQW's own
+`sqw_ara_configuration_target_supported` filter, with their canonical names and
+input/output dimensions. It reads native metadata only. Use those returned names
+when preparing ARA recipes; this query does not load weights, capture teacher
+activations, fit a projection or qualify runtime application. This operation adds
+a dependency on the matching private `ara_configuration.h` contract.
 
 Sampling is uniform with replacement over a documented filtered pool, using a
 versioned SplitMix64 generator and rejection sampling to avoid modulo bias.
