@@ -47,14 +47,17 @@ def capture(store,rids,output,max_artifact_bytes=536870912):
         target=sqlite3.connect(staging/'state.sqlite')
         try:
             marks=','.join('?' for _ in rids)
-            for name in ('meta','runs','requests','attempts','episodes','events','jobs','annotations'):
+            for name in ('meta','runs','requests','attempts','attempt_contexts','episodes','events','jobs','annotations'):
                 schema=store.db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?",(name,)).fetchone()
                 if not schema:continue
                 target.execute(schema[0])
                 if name=='meta':
-                    rows=store.db.execute('SELECT * FROM meta WHERE key IN ('+','.join('?' for _ in range(len(rids)+1))+')',['schema']+['allocation:'+rid for rid in rids])
+                    keys=['schema','extension:attempt_contexts']+['allocation:'+rid for rid in rids]
+                    rows=store.db.execute('SELECT * FROM meta WHERE key IN ('+','.join('?' for _ in keys)+')',keys)
                 elif name=='attempts':
                     rows=store.db.execute('SELECT a.* FROM attempts a JOIN requests r ON a.request_key=r.key WHERE r.run_id IN ('+marks+')',rids)
+                elif name=='attempt_contexts':
+                    rows=store.db.execute('SELECT c.* FROM attempt_contexts c JOIN attempts a ON c.attempt_id=a.id JOIN requests r ON a.request_key=r.key WHERE r.run_id IN ('+marks+')',rids)
                 else:
                     rows=store.db.execute('SELECT * FROM '+name+' WHERE '+('id' if name=='runs' else 'run_id')+' IN ('+marks+')',rids)
                 for row in rows:

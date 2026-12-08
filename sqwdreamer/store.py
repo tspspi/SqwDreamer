@@ -22,10 +22,16 @@ class Store:
         self.root.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.root / "state.sqlite", timeout=30)
         self.db.row_factory = sqlite3.Row
+        existing=self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone()
+        if existing:
+            version=self.db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
+            if not version or version[0]!='1':
+                self.db.close()
+                raise ValueError('unsupported database schema; backup and migration required')
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=FULL")
-        self.db.executescript('''
+        self.db.executescript('''BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,config TEXT NOT NULL,status TEXT NOT NULL,
             stage TEXT NOT NULL,reason TEXT,created REAL NOT NULL,used INTEGER NOT NULL DEFAULT 0,
@@ -36,6 +42,7 @@ class Store:
         CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY,request_key TEXT NOT NULL REFERENCES requests(key),
             number INTEGER NOT NULL,status TEXT NOT NULL,started REAL NOT NULL,finished REAL,reply TEXT,error TEXT,
             UNIQUE(request_key,number));
+        CREATE TABLE IF NOT EXISTS attempt_contexts(attempt_id INTEGER PRIMARY KEY REFERENCES attempts(id),payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS episodes(run_id TEXT NOT NULL REFERENCES runs(id),number INTEGER NOT NULL,
             status TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(run_id,number));
         CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,run_id TEXT NOT NULL,time REAL NOT NULL,
@@ -45,8 +52,10 @@ class Store:
         ''')
         row = self.db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
         if row and row[0] != "1":
+            self.db.close()
             raise ValueError("unsupported database schema; backup and migration required")
         self.db.execute("INSERT OR IGNORE INTO meta VALUES('schema','1')")
+        self.db.execute("INSERT OR IGNORE INTO meta VALUES('extension:attempt_contexts','1')")
         self.db.commit()
 
     @contextlib.contextmanager

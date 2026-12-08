@@ -91,24 +91,31 @@ class Engine:
             if run[used] + run[reserved] + maximum > cap:
                 raise Halt(bucket+' token budget exhausted before dispatch')
             count += 1
+            request_seed = seed(self.cfg['master_seed'],self.cfg['experiment'],self.cfg['generation'],number,role,branch,count)
+            binding=digest([model,self.cfg['models'][model]])
+            context={'schema':1,'request_key':key,'attempt_number':count,'request_seed':request_seed,'settings':settings,
+                     'model_name':model,'model_profile':self.cfg['models'][model],'binding_hash':binding,'worker_discovery':'worker-'+binding[:12]+'.json',
+                     'http_body':backend.http_body(self.cfg['models'][model],content,settings,request_seed) if self.cfg['backend']=='http' else None,
+                     'implementation':self.cfg.get('_implementation'),'scope':'dispatch intent; not evidence that inference executed'}
             with self.store.db:
                 self.store.db.execute('INSERT OR IGNORE INTO requests VALUES(?,?,?,?,?,?,?, ?,?,NULL)',(key,self.rid,number,role,branch,content,'running',maximum,bucket))
                 self.store.db.execute("UPDATE requests SET status='running',reserved=? WHERE key=?",(maximum,key))
                 self.store.db.execute(f'UPDATE runs SET {reserved}={reserved}+? WHERE id=?',(maximum,self.rid))
-                self.store.db.execute("INSERT INTO attempts(request_key,number,status,started) VALUES(?,?,'running',?)",(key,count,time.time()))
-            request_seed = seed(self.cfg['master_seed'],self.cfg['experiment'],self.cfg['generation'],number,role,branch,count)
+                attempt=self.store.db.execute("INSERT INTO attempts(request_key,number,status,started) VALUES(?,?,'running',?)",(key,count,time.time()))
+                self.store.db.execute('INSERT INTO attempt_contexts VALUES(?,?)',(attempt.lastrowid,canonical(context)))
             try:
-                client = self.clients.setdefault(model,backend.backend(self.cfg,role))
+                if binding not in self.clients:self.clients[binding]=backend.backend(self.cfg,role)
+                client = self.clients[binding]
                 if hasattr(client,'timeout'):
                     remaining=self.store.deadline(self.rid)-time.time()
                     client.timeout=max(.1,min(self.cfg['limits']['timeout_seconds'],remaining))
                 if key not in getattr(self,'verified_requests',set()):
                     # Check discovery once per model per coordinator session, including resumes.
                     if not hasattr(self,'verified_models'):self.verified_models=set()
-                    if model not in self.verified_models:
+                    if binding not in self.verified_models:
                         probe=client.probe()
-                        self.store.payload(self.rid,'worker-'+digest(model)[:12]+'.json',probe)
-                        self.verified_models.add(model)
+                        self.store.payload(self.rid,'worker-'+binding[:12]+'.json',probe)
+                        self.verified_models.add(binding)
                 reply = client.generate(role,content,settings,request_seed)
                 reply.update(request_key=key,request_seed=request_seed,settings=settings,model=model)
                 atomic(self.store.root/self.rid/'requests'/f'{key}.{count}.json',reply)

@@ -1,5 +1,6 @@
 import json
 import base64
+import copy
 import re
 import time
 import urllib.request
@@ -21,9 +22,19 @@ def transport_evidence(raw,status=None):
             'response_bytes_observed':len(raw),'response_truncated':len(raw)>MAX_RESPONSE}
 
 
+def http_body(model,content,settings,request_seed):
+    body={'model':model['model'],'messages':[{'role':'system','content':settings['instruction']},{'role':'user','content':content}],
+          'stream':False,'max_tokens':settings['max_tokens'],'temperature':settings['temperature'],'top_p':settings['top_p'],'seed':request_seed}
+    if settings.get('input_mode')=='raw':
+        del body['messages'];body['prompt']=content
+    elif not settings['instruction']:body['messages']=body['messages'][1:]
+    if 'enable_thinking' in settings:body['enable_thinking']=settings['enable_thinking']
+    return body
+
+
 class HTTPBackend:
     def __init__(self, model, timeout=600):
-        self.model, self.timeout = model, timeout
+        self.model, self.timeout = copy.deepcopy(model), timeout
 
     def http(self, path, body=None):
         headers = {"Content-Type": "application/json"}
@@ -59,17 +70,8 @@ class HTTPBackend:
                 "identity_limit": "operator-pinned artifact fingerprint; discovery alone does not attest weight bytes"}
 
     def generate(self, role, content, settings, request_seed):
-        body = {"model": self.model['model'], "messages": [{"role": "system", "content": settings['instruction']},
-                {"role": "user", "content": content}], "stream": False, "max_tokens": settings['max_tokens'],
-                "temperature": settings['temperature'], "top_p": settings['top_p'], "seed": request_seed}
+        body=http_body(self.model,content,settings,request_seed)
         raw_mode=settings.get('input_mode')=='raw'
-        if raw_mode:
-            del body['messages']
-            body['prompt']=content
-        elif not settings['instruction']:
-            body['messages']=body['messages'][1:]
-        if 'enable_thinking' in settings:
-            body['enable_thinking']=settings['enable_thinking']
         start = time.monotonic()
         raw = self.http('/v1/completions' if raw_mode else '/v1/chat/completions', body)
         def invalid(message):
@@ -107,7 +109,7 @@ class HTTPBackend:
 class FakeBackend:
     """Deterministic engineering fixture; never evidence of model learning."""
     def __init__(self, model, timeout=600):
-        self.model = model
+        self.model = copy.deepcopy(model)
 
     def probe(self):
         return {"backend": "fake", "simulated": True, "model": self.model['model']}

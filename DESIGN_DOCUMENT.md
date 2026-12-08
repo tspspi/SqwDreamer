@@ -382,6 +382,16 @@ dispatch. Track retries as separate attempts and commit at most one accepted
 result per logical key. Retain uncertain in-flight cost reservations until
 reconciliation so a crash cannot reset the spending allowance.
 
+New attempts persist their model profile, binding hash, seed, sampling settings
+and planned HTTP body in the same transaction as the reservation, before any
+network operation. Authentication values stay outside that record. The optional
+`attempt_contexts` extension is additive to the base schema: older frozen
+coordinators can ignore it, and missing historical context remains unknown.
+Reject unsupported base schemas before journal/schema mutation and commit schema
+initialization atomically. Inspection exports all attempts, including evaluation
+requests without discovery episodes, alongside separately observed native
+training/evaluation evidence.
+
 Write temporary files on their destination filesystem, flush/fsync and atomically
 rename before committing a completed receipt. Include content hashes. Recovery
 checks live owner handles, worker identity, logs, receipts, checkpoints and orphan

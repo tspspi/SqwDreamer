@@ -36,6 +36,15 @@ never evidence of GPU execution or learning.
 Inspection, searching, comparison and report generation use a read-only database
 snapshot and remain available while the coordinator holds its writer lock.
 
+HTML archives include every saved request, including evaluation calls without a
+discovery episode, pending calls, failures and native training/evaluation receipts.
+`requests.jsonl` exports the complete attempt records and `evidence.json` contains
+the supporting native/provenance summaries. New attempts save the effective model
+binding, seed, sampling settings and planned HTTP body with their reservation,
+before network I/O; authentication values are excluded. Dispatch intent does not
+prove execution. Older attempts without that context remain inspectable and mark
+the missing metadata as unknown.
+
 Fetchable data snapshots can be made during collection, training or interruption:
 
 ```sh

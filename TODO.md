@@ -10,7 +10,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 94 local tests
+Status reconciled against the implementation on 8 December 2026: 98 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.
@@ -19,6 +19,9 @@ runs do not establish native model quality or hardware capacity.
 - [x] Implement and test explicit renewed time allocations while preserving historical run configuration and charged budgets.
 - [x] Implement and test cumulative LoRA dataset refit with prior-batch hashes, deduplication and strand isolation; distinguish it from optimizer continuation.
 - [x] Test read-only inspection/search while the coordinator holds its writer lock.
+- [x] Persist immutable per-attempt dispatch intent (effective model, seed, sampling and HTTP body without authentication values) in the reservation transaction; include it in scoped snapshots and mark missing legacy context as unknown.
+- [x] Bind cached clients and discovery receipts to the effective profile, preserving earlier bindings when an alias changes; test in-place changes and return to an earlier binding.
+- [x] Show all evaluation/orphan requests and native training/evaluation/provenance evidence in HTML even when no discovery episodes exist; export full request/attempt JSONL and evidence JSON, and exercise this on the preserved partial ARA evaluation without inference.
 - [x] Export scoped, checksummed inspection snapshots during an active writer transaction, retaining pending requests, datasets, text receipts/logs and HTML; exclude native model assets and credential files, and mark separately observed/truncated artifacts.
 - [x] Fetch a whole allocated study or selected runs over existing SSH access; preserve scoped study metadata and verify the downloaded file set/checksums before publishing locally. Exercise this against a live remote writer without changing its coordinator source.
 - [x] Retain bounded HTTP error/malformed-response bytes and invalid native protocol objects as private failed-attempt evidence, with conservative token charges and a failure spool distinct from successful response recovery; expose full saved request/response evidence in inert HTML.

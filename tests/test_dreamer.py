@@ -38,6 +38,18 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_unsupported_store_is_rejected_before_schema_or_journal_mutation(self):
+        import sqlite3
+        root=self.root/'foreign';root.mkdir();path=root/'state.sqlite'
+        connection=sqlite3.connect(path)
+        connection.execute('CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
+        connection.execute("INSERT INTO meta VALUES('schema','unsupported-fixture')")
+        connection.commit();connection.close()
+        before=path.read_bytes()
+        with self.assertRaisesRegex(ValueError,'unsupported database schema'):Store(root)
+        self.assertEqual(path.read_bytes(),before)
+        self.assertEqual(list(root.iterdir()),[path])
+
     def test_requested_study_pause_succeeds_but_next_real_interruption_does_not(self):
         from sqwdreamer.__main__ import main
         self.config({'episodes':1,'training':{'min_examples':1,'recipe':{'validate':['streamyqwen-train-lora'],'train':['streamyqwen-train-lora']}}})
@@ -1121,6 +1133,63 @@ with patch('sqwdreamer.config.implementation',return_value='different-version'):
 
 
 class ReportTests(Workspace):
+    def test_changed_effective_binding_gets_a_fresh_client_and_discovery(self):
+        engine=self.engine({'backend':'http','episodes':1,'models':{'fixture':{'model':'first','fingerprint':'first-v1','url':'http://localhost:12345'}}})
+        original=dict(engine.cfg['models']['fixture'])
+        observed=[]
+        def generate(client,*args):
+            observed.append(client.model['model'])
+            return FakeBackend.generate(client,*args)
+        with patch.object(HTTPBackend,'probe',return_value={'fixture':True}) as probe,patch.object(HTTPBackend,'generate',generate):
+            engine.request(0,'solver',canonical({'question':'What is 2 + 3?'}))
+            engine.cfg['models']['fixture'].update(model='replacement',fingerprint='replacement-v1',url='http://localhost:54321')
+            engine.request(0,'solver',canonical({'question':'What is 2 + 3?'}))
+            engine.cfg['models']['fixture']=original
+            engine.request(0,'solver',canonical({'question':'What is 4 + 8?'}))
+        self.assertEqual(observed,['first','replacement','first']);self.assertEqual(probe.call_count,2)
+        self.assertEqual(len(list((engine.store.root/engine.rid).glob('worker-*.json'))),2)
+
+    def test_interrupted_evaluation_archives_dispatch_intent_without_authentication_values(self):
+        from sqwdreamer.snapshot import capture
+        engine=self.engine({'backend':'http','episodes':1,'models':{'fixture':{'model':'fixture-advertised','fingerprint':'fixture-v1',
+            'url':'http://localhost:12345','bearer_token_env':'DREAMER_TEST_BEARER'}},'roles':{'blind_solver':{'enable_thinking':False}}})
+        question='A saved question with <script>untrusted text</script>'
+        with patch.dict('os.environ',{'DREAMER_TEST_BEARER':'synthetic-secret-not-for-archive'}),patch.object(HTTPBackend,'probe',side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):engine.request(-1,'blind_solver',canonical({'question':question}),bucket='evaluation')
+        row=engine.store.db.execute('SELECT payload FROM attempt_contexts').fetchone()
+        context=json.loads(row[0]);self.assertEqual(context['model_profile']['model'],'fixture-advertised')
+        self.assertEqual(context['http_body']['seed'],context['request_seed'])
+        self.assertFalse(context['http_body']['enable_thinking'])
+        self.assertNotIn('synthetic-secret-not-for-archive',row[0])
+        self.assertNotIn('Authorization',row[0])
+        self.assertGreater(engine.store.run(engine.rid)['eval_reserved'],0)
+        output=self.root/'archive';result=reporting.browse(engine.store,engine.rid,output)
+        text=(output/'index.html').read_text()
+        self.assertEqual(result['episodes'],0);self.assertEqual(result['requests'],1)
+        self.assertIn('outside discovery episodes',text);self.assertIn('fixture-advertised',text)
+        self.assertNotIn('<script>',text);self.assertIn('&lt;script&gt;',text)
+        reader=Store(engine.store.root,readonly=True)
+        try:capture(reader,[engine.rid],self.root/'snapshot')
+        finally:reader.close()
+        copied=Store(self.root/'snapshot',readonly=True)
+        try:self.assertEqual(copied.db.execute('SELECT payload FROM attempt_contexts').fetchone()[0],row[0])
+        finally:copied.close()
+
+    def test_legacy_evaluation_without_context_extension_remains_inspectable(self):
+        engine=self.engine({'episodes':1})
+        engine.request(-1,'blind_solver',canonical({'question':'What is 2 + 3?'}),bucket='evaluation')
+        with engine.store.db:
+            engine.store.db.execute('DROP TABLE attempt_contexts')
+            engine.store.db.execute("DELETE FROM meta WHERE key='extension:attempt_contexts'")
+        engine.store.payload(engine.rid,'evaluation.json',{'items':1,'gain':0,'fixture':'source evidence'})
+        output=self.root/'legacy-archive';result=reporting.browse(engine.store,engine.rid,output)
+        self.assertEqual(result['requests'],1)
+        text=(output/'index.html').read_text()
+        self.assertIn('Missing metadata is unknown',text);self.assertIn('source evidence',text)
+        request=json.loads((output/'requests.jsonl').read_text())
+        self.assertIsNone(request['attempts'][0]['dispatch_context'])
+        self.assertEqual(request['attempts'][0]['reply']['finish_reason'],'stop')
+
     def test_managed_ara_candidate_uses_projection_instead_of_lora_options(self):
         from sqwdreamer.lifecycle import prepare_evaluation
         template=self.root/'native-template.json';atomic(template,{'port':18119})

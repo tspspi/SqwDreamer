@@ -81,15 +81,19 @@ def summarize(store,rid):
     topics=Counter(ep['question']['domain'] for ep in episodes if isinstance(ep.get('question'),dict) and ep['question'].get('domain'))
     accepted=sum((ep.get('decision') or {}).get('selected') is not None for ep in episodes)
     source=cfg['models'][cfg['roles']['solver']['model']]
-    known=0
-    for row in store.db.execute("SELECT a.reply FROM attempts a JOIN requests r ON a.request_key=r.key WHERE r.run_id=? AND r.bucket='collection' AND a.status='done'",(rid,)):
+    known=known_eval=0
+    for row in store.db.execute("SELECT a.reply,r.bucket FROM attempts a JOIN requests r ON a.request_key=r.key WHERE r.run_id=? AND a.status='done'",(rid,)):
         value=json.loads(row[0]) if row[0] else {}
-        if type(value.get('generated_tokens')) is int:known+=value['generated_tokens']
+        if type(value.get('generated_tokens')) is int:
+            if row['bucket']=='evaluation':known_eval+=value['generated_tokens']
+            else:known+=value['generated_tokens']
+    request_states={row['status']:row['n'] for row in store.db.execute('SELECT status,count(*) AS n FROM requests WHERE run_id=? GROUP BY status',(rid,))}
     result={'run':rid,'experiment':cfg['experiment'],'generation':cfg['generation'],'variant':source.get('variant',source['model']),
             'model_fingerprint':source['fingerprint'],'status':run['status'],'stage':run['stage'],'reason':run['reason'],
             'episodes':len(episodes),'accepted':accepted,'acceptance_rate':accepted/len(episodes) if episodes else None,
             'generated_tokens':known,'charged_generation_tokens':run['used'],'unknown_generation_charge':run['used']-known,
-            'evaluation_tokens':run['eval_used'],'reserved_tokens':run['reserved']+run['eval_reserved'],
+            'evaluation_tokens':run['eval_used'],'known_evaluation_tokens':known_eval,'unknown_evaluation_charge':run['eval_used']-known_eval,
+            'reserved_tokens':run['reserved']+run['eval_reserved'],'request_states':request_states,'requests':sum(request_states.values()),
             'generated_tokens_per_accepted':run['used']/accepted if accepted else None,'topics':dict(topics),'dispositions':dict(reasons),
             'seed_strategy':cfg['seeding']['strategy'],'seed_pool_hash':digest(cfg['seeding']),
             'decision_policy':cfg['evaluation']['decision'],'source_update':cfg['evaluation'].get('source_run'),'rubric':cfg['review']['rubric'],'simulated':cfg['backend']=='fake',
@@ -113,35 +117,68 @@ def browse(store,rid,output):
     summary=summarize(store,rid)
     run=store.run(rid)
     episodes=store.episodes(rid)
+    has_contexts=bool(store.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attempt_contexts'").fetchone())
+    requests_all=list(store.db.execute('SELECT * FROM requests WHERE run_id=? ORDER BY episode,role,branch,key',(rid,)))
+    exported=[]
+    for request in requests_all:
+        value=dict(request);value['reply']=json.loads(value['reply']) if value['reply'] else None
+        value['attempts']=[]
+        for row in store.db.execute('SELECT * FROM attempts WHERE request_key=? ORDER BY number',(request['key'],)):
+            attempt=dict(row);attempt['reply']=json.loads(attempt['reply']) if attempt['reply'] else None
+            context=store.db.execute('SELECT payload FROM attempt_contexts WHERE attempt_id=?',(row['id'],)).fetchone() if has_contexts else None
+            attempt['dispatch_context']=json.loads(context[0]) if context else None
+            value['attempts'].append(attempt)
+        exported.append(value)
+    grouped=defaultdict(list)
+    for request in exported:grouped[request['episode']].append(request)
+    def render_request(request):
+        text=['<details id="request-'+html.escape(request['key'],quote=True)+'"><summary>'+
+              html.escape(f'{request["role"]} branch {request["branch"]}: {request["status"]}')+'</summary>',
+              '<pre>'+html.escape(json.dumps({key:request[key] for key in ('key','prompt','reserved','bucket')},indent=2,ensure_ascii=False))+'</pre>']
+        for attempt in request['attempts']:
+            text.append('<pre>'+html.escape(json.dumps(attempt,indent=2,ensure_ascii=False))+'</pre>')
+            if attempt['dispatch_context'] is None:text.append('<p>Dispatch context is unavailable; older coordinator versions did not record it. Missing metadata is unknown.</p>')
+        text.append('</details>');return text
     index=['<!doctype html><meta charset="utf-8"><title>Dream archive</title>',
            '<style>body{max-width:1000px;margin:2em auto;font:16px sans-serif}pre{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}article{border-top:1px solid #bbb;padding:1em 0}</style>',
            '<h1>Dream archive</h1><p>Saved model outputs, including rejected and incomplete explorations. Approval is not ground truth.</p>',
-           '<pre>'+html.escape(json.dumps(summary,indent=2,ensure_ascii=False))+'</pre>']
+           '<pre>'+html.escape(json.dumps(summary,indent=2,ensure_ascii=False))+'</pre>',
+           '<p>Supporting artifact files are observed separately from the database read snapshot. Saved dispatch intent does not prove a request executed.</p>']
     for ep in episodes:
         number=ep['number']
         q=(ep.get('question') or {}).get('question','Invalid or missing question')
         index.append(f'<article id="episode-{number}"><h2>Episode {number}: {html.escape(q)}</h2>')
         index.append('<details><summary>Seed, selection and lineage</summary><pre>'+html.escape(json.dumps(ep,indent=2,ensure_ascii=False))+'</pre></details>')
-        requests=list(store.db.execute('SELECT * FROM requests WHERE run_id=? AND episode=? ORDER BY role,branch',(rid,number)))
-        for request in requests:
-            index.append('<details><summary>'+html.escape(f'{request["role"]} branch {request["branch"]}: {request["status"]}')+'</summary>')
-            index.append('<pre>'+html.escape(json.dumps({'request_key':request['key'],'prompt':request['prompt'],
-                'reserved_tokens':request['reserved'],'bucket':request['bucket']},indent=2,ensure_ascii=False))+'</pre>')
-            for attempt in store.db.execute('SELECT * FROM attempts WHERE request_key=? ORDER BY number',(request['key'],)):
-                reply=json.loads(attempt['reply']) if attempt['reply'] else None
-                index.append('<pre>'+html.escape(json.dumps({'attempt':attempt['number'],'status':attempt['status'],'error':attempt['error'],
-                    'started':attempt['started'],'finished':attempt['finished'],
-                    'reasoning':reply.get('reasoning') if reply else None,'final':reply.get('final') if reply else None,
-                    'finish_reason':reply.get('finish_reason') if reply else None,'request_key':request['key']},indent=2,ensure_ascii=False))+'</pre>')
-                if reply:
-                    index.append('<details><summary>Full saved response, sampling and transport evidence</summary><pre>'+
-                                 html.escape(json.dumps(reply,indent=2,ensure_ascii=False))+'</pre></details>')
-            index.append('</details>')
+        for request in grouped.pop(number,[]):index.extend(render_request(request))
         index.append('</article>')
+    if grouped:
+        index.append('<h2>Evaluation and other requests outside discovery episodes</h2>')
+        for number,requests in sorted(grouped.items()):
+            index.append('<article><h3>'+html.escape(f'Request group {number}')+'</h3>')
+            for request in requests:index.extend(render_request(request))
+            index.append('</article>')
+    evidence={}
+    filenames=list(('dataset-manifest.json','native-dataset-summary.json','native-label-audit.json','native-plan.json','resources.json',
+                     'training.json','native-ara-fit.json','native-output-manifest.json','evaluation.json','self-approval.json','decision.json',
+                     'source-update.json','selector-diagnostics.json','qualification-scope.json','evaluation-worker-receipt.json',
+                     'evaluation-worker-launch.json','evaluation-worker-cleanup.json'))
+    filenames.extend(path.name for path in sorted((store.root/rid).glob('worker-*.json')))
+    for filename in filenames:
+        path=store.root/rid/filename
+        if not path.is_file():continue
+        try:evidence[filename]=json.loads(path.read_text())
+        except (OSError,ValueError) as error:evidence[filename]={'unavailable':str(error)}
+    evidence['native_jobs']=[dict(row,payload=json.loads(row['payload'])) for row in store.db.execute('SELECT * FROM jobs WHERE run_id=? ORDER BY stage,key',(rid,))]
+    if any(value for value in evidence.values()):
+        index.append('<h2>Training, evaluation and provenance evidence</h2>')
+        for name,value in evidence.items():
+            index.append('<details><summary>'+html.escape(name)+'</summary><pre>'+html.escape(json.dumps(value,indent=2,ensure_ascii=False))+'</pre></details>')
     atomic(output/'index.html','\n'.join(index),raw=True)
     atomic(output/'summary.json',summary)
     atomic(output/'episodes.jsonl',''.join(canonical(ep)+'\n' for ep in episodes),raw=True)
-    return {'archive':str(output/'index.html'),'episodes':len(episodes)}
+    atomic(output/'requests.jsonl',''.join(canonical(request)+'\n' for request in exported),raw=True)
+    atomic(output/'evidence.json',evidence)
+    return {'archive':str(output/'index.html'),'episodes':len(episodes),'requests':len(exported)}
 
 
 def report(store,rids,output,sample_size=12):
