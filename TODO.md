@@ -30,10 +30,12 @@ runs do not establish native model quality or hardware capacity.
 - [x] Give copied reformulations one explicitly bounded wording-repair attempt and skip solution-critic calls after failed blind checks; retain the rejected attempt and its reason.
 - [x] Verify a real replay passes distinct reformulation, equivalence review and blind solving; retain the subsequent native path failure separately.
 - [x] Create the owned output parent required by SQW's native path contract, and reject output aliases or run storage overlapping immutable packages.
+- [x] Execute a selected real answer-only batch through native validation, mask audit, planning, one optimizer step and adapter export with the corrected output-parent contract.
 - [x] Run a bounded real independent selector diagnostic on the abliterated endpoint with label-separated authored questions, sealed predictions and full failure evidence; this small check does not qualify selector accuracy.
 - [ ] Resolve the observed unchanged-reformulation rejection and qualify accepted selections on a broader independent diagnostic before scaling useful-topic learning.
 - [x] Compare one observed arithmetic failure with matching question, seed and settings across resident GPU and isolated CPU; preserve both replies and the failed collection. This does not qualify either path's reasoning accuracy or attribute a root cause.
 - [ ] Qualify the complete collected-batch -> native update -> cold evaluation -> recorded decision path using the current implementation.
+- [ ] Add source-linked reevaluation of an existing verified update under a new recorded evaluation policy, preserving failed evaluations and avoiding retraining; qualify the preserved candidate after the strict host-wide pageout stop.
 - [ ] Exercise learning-strand handoff and recovery across at least two small cumulative-refit rounds; observation-strand scheduling already has local tests.
 - [ ] Run a representative collection/training pilot to measure usable batch size, memory, throughput and evaluation reserve before committing to a deadline schedule.
 - [ ] Jointly select the initial topic/condition and bounded run plan before launching the real experiments.
