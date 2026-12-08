@@ -73,6 +73,8 @@ class ConfigTests(Workspace):
         internal='.'.join(map(str,(10,1,2,3)))
         self.assertIn('internal network address',issues('profile.json',internal))
         self.assertIn('generated/private artifact',issues('runs/result.json','{}'))
+        self.assertIn('generated/private artifact',issues('accidental-dataset.jsonl','{}'))
+        self.assertEqual(issues('tests/fixtures/authored.jsonl','{}'),[])
 
     def test_raw_native_http_contract(self):
         model={'url':'http://localhost:12345','model':'fixture','fingerprint':'fixture-v1'}

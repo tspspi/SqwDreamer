@@ -9,6 +9,9 @@ def issues(name,text):
     result=[]
     if name.split('/')[0] in {'local','private','runs','data','datasets','reports','artifacts','exports','adapters','checkpoints'}:
         result.append('generated/private artifact')
+    suffixes=('.token','.sqw','.sqwlr','.safetensors','.gguf','.ckpt','.log','.sqlite','.jsonl')
+    if name.endswith(suffixes) and not (name.startswith('tests/fixtures/') and name.endswith('.jsonl')):
+        result.append('generated/private artifact')
     for value in re.findall(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])',text):
         try:
             address=ipaddress.ip_address(value)
