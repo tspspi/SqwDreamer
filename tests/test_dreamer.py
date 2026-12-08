@@ -206,6 +206,42 @@ class ConfigTests(Workspace):
         self.assertEqual(reply['finish_reason'],'length')
         self.assertEqual(reply['prompt_format_resolved'],'qwen-chat-single')
 
+    def test_native_failures_preserve_bounded_bytes_and_protocol_evidence(self):
+        import base64
+        import urllib.error
+        from sqwdreamer.backend import NativeFailure
+        model={'url':'http://localhost:12345','model':'fixture','fingerprint':'fixture-v1'}
+        body=b'private native failure\xff'
+        error=urllib.error.HTTPError(model['url'],504,'timeout',{},io.BytesIO(body))
+        with patch('urllib.request.urlopen',side_effect=error):
+            with self.assertRaises(NativeFailure) as caught:HTTPBackend(model).http('/v1/chat/completions',{})
+        self.assertNotIn('private native failure',str(caught.exception))
+        self.assertEqual(base64.b64decode(caught.exception.evidence['response_body_base64']),body)
+        self.assertEqual(caught.exception.evidence['http_status'],504)
+        with patch('urllib.request.urlopen',return_value=io.BytesIO(b'invalid\xffJSON')):
+            with self.assertRaises(NativeFailure) as caught:HTTPBackend(model).http('/v1/models')
+        self.assertEqual(base64.b64decode(caught.exception.evidence['response_body_base64']),b'invalid\xffJSON')
+        invalid={'model':'other-model','choices':[]}
+        with patch.object(HTTPBackend,'http',return_value=invalid):
+            with self.assertRaises(NativeFailure) as caught:
+                HTTPBackend(model).generate('solver','question',{'instruction':'solve','max_tokens':10,'temperature':1,'top_p':1},1)
+        self.assertEqual(caught.exception.evidence['raw'],invalid)
+
+    def test_failed_attempt_evidence_is_charged_archived_and_not_a_success_spool(self):
+        from sqwdreamer.backend import NativeFailure
+        engine=self.engine({'limits':{'max_attempts':1}})
+        with patch.object(FakeBackend,'generate',side_effect=NativeFailure('native HTTP status 504',{'http_status':504,'raw':'saved failure evidence'})):
+            with self.assertRaisesRegex(Halt,'attempts exhausted'):engine.request(0,'solver','quoted question')
+        attempt=engine.store.db.execute('SELECT * FROM attempts WHERE status=\'failed\'').fetchone()
+        evidence=json.loads(attempt['reply'])
+        self.assertEqual(evidence['evidence']['http_status'],504)
+        self.assertEqual(evidence['finish_reason'],'error')
+        root=engine.store.root/engine.rid/'requests'
+        self.assertTrue((root/(attempt['request_key']+'.1.failure.json')).is_file())
+        self.assertFalse((root/(attempt['request_key']+'.1.json')).exists())
+        self.assertEqual(engine.store.run(engine.rid)['used'],engine.cfg['roles']['solver']['max_tokens'])
+        self.assertEqual(engine.store.run(engine.rid)['reserved'],0)
+
     def test_strands_clean_start_and_independent_seeds(self):
         from sqwdreamer.study import plan
         cfg=self.config({'study':{'strands':3,'iterations':4,'conditions':{'baseline':{},'warmer':{'sampling':{'temperature':1.0}}}}})

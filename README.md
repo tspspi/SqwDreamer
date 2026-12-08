@@ -134,6 +134,13 @@ separately. Set a role's `enable_thinking` explicitly when the model supports it
 truncated responses remain inspectable but cannot be selected. JSON control
 responses receive at most one bounded format-repair request.
 
+Failed HTTP calls retain bounded response bytes in private attempt evidence
+(base64 preserves invalid UTF-8), alongside status and truncation markers.
+Malformed protocol objects are also saved. CLI errors show a short explanation;
+the HTML archive exposes the full saved request, response and sampling evidence.
+An unsuccessful call keeps its conservative token charge and never becomes a
+successful response during spool recovery.
+
 Discovery verifies the advertised model ID. An operator-pinned artifact
 fingerprint records provenance; `/v1/models` alone does not attest weight bytes.
 Generated domains are model-proposed labels, not independent classifications.

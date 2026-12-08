@@ -1,4 +1,5 @@
 import json
+import base64
 import re
 import time
 import urllib.request
@@ -7,6 +8,17 @@ from .config import token
 from .util import strict_json
 
 MAX_RESPONSE = 16 * 1024 * 1024
+
+
+class NativeFailure(RuntimeError):
+    def __init__(self,message,evidence):
+        super().__init__(message)
+        self.evidence=evidence
+
+
+def transport_evidence(raw,status=None):
+    return {'http_status':status,'response_body_base64':base64.b64encode(raw[:MAX_RESPONSE]).decode('ascii'),
+            'response_bytes_observed':len(raw),'response_truncated':len(raw)>MAX_RESPONSE}
 
 
 class HTTPBackend:
@@ -25,16 +37,24 @@ class HTTPBackend:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 raw = response.read(MAX_RESPONSE + 1)
                 if len(raw) > MAX_RESPONSE:
-                    raise ValueError("native response exceeds bounded transport limit")
-                return strict_json(raw.decode('utf-8'))
+                    raise NativeFailure("native response exceeds bounded transport limit",transport_evidence(raw))
+                try:return strict_json(raw.decode('utf-8'))
+                except (ValueError,UnicodeError):
+                    raise NativeFailure('native response is not valid UTF-8 JSON',transport_evidence(raw)) from None
         except urllib.error.HTTPError as error:
             # Do not expose credentials or unrestricted native error bodies in CLI output.
-            raise RuntimeError(f"native HTTP status {error.code}") from None
+            try:evidence=transport_evidence(error.read(MAX_RESPONSE+1),error.code)
+            except OSError:evidence={'http_status':error.code,'response_body_unavailable':True}
+            finally:error.close()
+            raise NativeFailure(f"native HTTP status {error.code}",evidence) from None
 
     def probe(self):
         result = self.http('/v1/models')
-        if not any(item.get('id') == self.model['model'] for item in result.get('data', [])):
-            raise ValueError("configured model is not advertised by resident worker")
+        data=result.get('data') if isinstance(result,dict) else None
+        if not isinstance(data,list) or any(not isinstance(item,dict) for item in data):
+            raise NativeFailure('native discovery has an invalid model list',{'raw':result})
+        if not any(item.get('id') == self.model['model'] for item in data):
+            raise NativeFailure("configured model is not advertised by resident worker",{'raw':result})
         return {"backend": "http", "discovery": result, "expected_fingerprint": self.model['fingerprint'],
                 "identity_limit": "operator-pinned artifact fingerprint; discovery alone does not attest weight bytes"}
 
@@ -52,22 +72,29 @@ class HTTPBackend:
             body['enable_thinking']=settings['enable_thinking']
         start = time.monotonic()
         raw = self.http('/v1/completions' if raw_mode else '/v1/chat/completions', body)
+        def invalid(message):
+            return NativeFailure(message,{'raw':raw,'seconds':time.monotonic()-start,'input_mode':'completion_api' if raw_mode else 'chat_api'})
+        if not isinstance(raw,dict):raise invalid('native response must be an object')
         if raw.get('model') != self.model['model']:
-            raise ValueError("native response model identity mismatch")
+            raise invalid("native response model identity mismatch")
         choices = raw.get('choices')
         if not isinstance(choices, list) or len(choices) != 1:
-            raise ValueError("expected exactly one native completion")
+            raise invalid("expected exactly one native completion")
         choice = choices[0]
+        if not isinstance(choice,dict):raise invalid('native completion must be an object')
         message = choice.get('message', {})
+        if not isinstance(message,dict):raise invalid('native message must be an object')
         final = choice.get('text') if raw_mode else message.get('content')
         if not isinstance(final, str):
-            raise ValueError("missing final response channel")
+            raise invalid("missing final response channel")
         reasoning = message.get('reasoning_content', message.get('reasoning'))
         if reasoning is not None and not isinstance(reasoning, str):
-            raise ValueError("invalid reasoning channel")
-        count = raw.get('usage', {}).get('completion_tokens')
+            raise invalid("invalid reasoning channel")
+        usage=raw.get('usage',{})
+        if not isinstance(usage,dict):raise invalid('native usage must be an object')
+        count = usage.get('completion_tokens')
         if count is not None and (type(count) is not int or count < 0):
-            raise ValueError("invalid native token accounting")
+            raise invalid("invalid native token accounting")
         return {"final": final, "reasoning": reasoning, "reasoning_status": "raw_unsplit" if raw_mode else ('disabled' if settings.get('enable_thinking') is False else ('exposed' if reasoning is not None else 'not_reported')),
                 "finish_reason": choice.get('finish_reason'), "generated_tokens": count,
                 "input_tokens": raw.get('usage', {}).get('prompt_tokens'), "raw": raw,

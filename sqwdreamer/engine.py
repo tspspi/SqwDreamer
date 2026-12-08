@@ -113,9 +113,14 @@ class Engine:
                 reply.update(request_key=key,request_seed=request_seed,settings=settings,model=model)
                 atomic(self.store.root/self.rid/'requests'/f'{key}.{count}.json',reply)
             except Exception as error:
+                failure=None
+                if hasattr(error,'evidence'):
+                    failure={'failure':type(error).__name__,'evidence':error.evidence,'request_key':key,'request_seed':request_seed,
+                             'settings':settings,'model':model,'generated_tokens':None,'finish_reason':'error'}
+                    atomic(self.store.root/self.rid/'requests'/f'{key}.{count}.failure.json',failure)
                 with self.store.db:
                     self.store.db.execute(f'UPDATE runs SET {used}={used}+?,{reserved}={reserved}-? WHERE id=?',(maximum,maximum,self.rid))
-                    self.store.db.execute("UPDATE attempts SET status='failed',finished=?,error=? WHERE request_key=? AND number=?",(time.time(),type(error).__name__+': '+str(error),key,count))
+                    self.store.db.execute("UPDATE attempts SET status='failed',finished=?,error=?,reply=? WHERE request_key=? AND number=?",(time.time(),type(error).__name__+': '+str(error),canonical(failure) if failure else None,key,count))
                     self.store.db.execute("UPDATE requests SET status='failed' WHERE key=?",(key,))
                 self.store.event(self.rid,'request_failed',{'key':key,'attempt':count,'error':str(error)})
                 continue

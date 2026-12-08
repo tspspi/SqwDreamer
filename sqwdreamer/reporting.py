@@ -125,11 +125,17 @@ def browse(store,rid,output):
         requests=list(store.db.execute('SELECT * FROM requests WHERE run_id=? AND episode=? ORDER BY role,branch',(rid,number)))
         for request in requests:
             index.append('<details><summary>'+html.escape(f'{request["role"]} branch {request["branch"]}: {request["status"]}')+'</summary>')
+            index.append('<pre>'+html.escape(json.dumps({'request_key':request['key'],'prompt':request['prompt'],
+                'reserved_tokens':request['reserved'],'bucket':request['bucket']},indent=2,ensure_ascii=False))+'</pre>')
             for attempt in store.db.execute('SELECT * FROM attempts WHERE request_key=? ORDER BY number',(request['key'],)):
                 reply=json.loads(attempt['reply']) if attempt['reply'] else None
                 index.append('<pre>'+html.escape(json.dumps({'attempt':attempt['number'],'status':attempt['status'],'error':attempt['error'],
+                    'started':attempt['started'],'finished':attempt['finished'],
                     'reasoning':reply.get('reasoning') if reply else None,'final':reply.get('final') if reply else None,
                     'finish_reason':reply.get('finish_reason') if reply else None,'request_key':request['key']},indent=2,ensure_ascii=False))+'</pre>')
+                if reply:
+                    index.append('<details><summary>Full saved response, sampling and transport evidence</summary><pre>'+
+                                 html.escape(json.dumps(reply,indent=2,ensure_ascii=False))+'</pre></details>')
             index.append('</details>')
         index.append('</article>')
     atomic(output/'index.html','\n'.join(index),raw=True)
