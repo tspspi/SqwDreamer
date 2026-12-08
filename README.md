@@ -42,6 +42,14 @@ configuration, dataset membership and previous token charges unchanged. It never
 relaunches an ambiguous native job. New rounds with larger batches are new runs
 linked to the study, not changes to an already frozen batch.
 
+New runs retain a hashed copy of the coordinator's Python source in their ignored
+run directory. If the checkout changes, `resume`, `diagnose`, `export-dataset`
+and `replay-selection` verify and use that saved implementation. Its native job
+workers use the same saved package. Changed or missing snapshots fail explicitly;
+earlier runs without a snapshot require their original implementation. Inputs,
+model bindings and native receipts must still match. This preserves old run
+semantics; it is not an automatic migration of unfinished studies to new code.
+
 ## Use an existing native inference service
 
 Copy either `profiles/standard-35b.example.json` or

@@ -220,6 +220,29 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_saved_source_resume_after_framework_change_and_tamper_refusal(self):
+        import subprocess,sys
+        from sqwdreamer.recovery import verify
+        engine=self.engine({'episodes':1})
+        engine.collect()
+        before=engine.store.db.execute('SELECT count(*) FROM attempts').fetchone()[0]
+        cfg=engine.cfg
+        snapshot=verify(engine.store.root/engine.rid,cfg['_implementation'])
+        script="""import sys
+from unittest.mock import patch
+from sqwdreamer.__main__ import main
+with patch('sqwdreamer.config.implementation',return_value='different-version'):
+    sys.exit(main(sys.argv[1:]))
+"""
+        result=subprocess.run([sys.executable,'-c',script,'resume','--storage='+str(engine.store.root),'--run',engine.rid,'--until','select'],capture_output=True,text=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('verified saved coordinator',result.stderr)
+        self.assertEqual(json.loads(result.stdout)['run'],engine.rid)
+        self.assertEqual(engine.store.db.execute('SELECT count(*) FROM attempts').fetchone()[0],before)
+        (snapshot/'sqwdreamer/engine.py').write_text('# replaced source\n')
+        with self.assertRaisesRegex(ValueError,'integrity'):
+            verify(engine.store.root/engine.rid,cfg['_implementation'])
+
     def test_learning_study_refuses_unchecked_handoff_before_collection(self):
         from sqwdreamer.study_runner import run
         cfg=self.config({'training':{'recipe':{'validate':['native','validate'],'train':['native','train']}}})

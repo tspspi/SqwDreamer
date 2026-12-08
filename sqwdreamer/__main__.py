@@ -128,6 +128,13 @@ def main(argv=None):
         else:
             read_only=args.command in ('inspect','browse','report','compare','search','estimate')
             store=Store(args.storage,readonly=read_only)
+            if args.command in ('resume','export-dataset','replay-selection','diagnose'):
+                from .config import implementation
+                saved=json.loads(store.run(args.run)['config']).get('_implementation')
+                if saved and saved!=implementation():
+                    from .recovery import resume_saved
+                    store.close();store=None
+                    return resume_saved(Path(args.storage).resolve(),args.run,saved,argv if argv is not None else sys.argv[1:])
             with (nullcontext() if read_only else store.lock()):
                 if args.command=='resume':
                     if args.allocation_seconds is not None:

@@ -63,6 +63,8 @@ class Store:
 
     def create(self, cfg):
         rid = digest(cfg)[:20]
+        from .recovery import freeze
+        freeze(self.root/rid,cfg)
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO runs(id,config,status,stage,created) VALUES(?,?,'planned','planned',?)", (rid, canonical(cfg), time.time()))
         atomic(self.root / rid / "config.json", cfg)
