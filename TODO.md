@@ -1,0 +1,188 @@
+# SqwDreamer TODO
+
+Updated: 8 December 2026.
+
+Legend: `[ ]` open, `[x]` done, `[-]` discarded. A design decision marked done
+does not mean its implementation or native qualification is complete.
+
+Design: [DESIGN_DOCUMENT.md](DESIGN_DOCUMENT.md).
+Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
+
+## 0. Agreed direction
+
+- [x] Formalize the approach and staged implementation in these two documents.
+- [x] Choose Python orchestration with SQLite and existing system dependencies.
+- [x] Keep all model operations inside StreamyQwen; Dreamer produces native configurations/inputs and records outputs through actual APIs.
+- [x] Collect batches across many questions, train once per frozen batch, evaluate, then iterate.
+- [x] Support standard 35B and abliterated 35B as separate first-class profiles and lineages.
+- [x] Make model assignments, sampling, placement and recipes configurable per task.
+- [x] Reuse resident StreamyQwen HTTP workers across inference requests.
+- [x] Prefer supported GPU execution automatically, with supported CPU fallback and automatic memory sizing; require GPU for later full fine-tuning.
+- [x] Make LoRA and ARA selectable through their actual native interfaces; plan full fine-tuning as a later mode.
+- [x] Use generated training questions initially, with separate independent diagnostic/evaluation questions.
+- [x] Include explicit concept/token randomness, exact provenance and stable seed allocation.
+- [x] Treat resumability, all-attempt inspection and later dream mini reports as core deliverables.
+- [x] Allow an explicit self-approval experimental flag and separately labelled lineage/claims, without requiring independent scoring to run it.
+- [-] Implement a second inference runtime, custom tensor manipulation, trainer or optimizer inside Dreamer.
+- [-] Start a new StreamyQwen process for every inference request.
+- [-] Treat rejected answers as positive SFT examples or consensus as ground truth.
+- [-] Present self-approval alone as independently measured reasoning improvement; the opt-in self-approval experiment remains supported.
+
+## 1. Native binding and initial profiles
+
+- [ ] Inspect the authoritative StreamyQwen checkout, applicable instructions, current changes, native APIs/help, loaders, trainers and tests; preserve unrelated work.
+- [ ] Write a source-cited native binding note with actual inference, LoRA, ARA and full-training interfaces and supported file contracts.
+- [ ] Resolve actual standard-35B and abliterated-35B packages, tokenizer/templates, fingerprints and allowed storage/hosts.
+- [ ] Add portable profiles for both variants with separately resolved local paths and no embedded credentials.
+- [ ] Implement strict configuration validation, explicit defaults and immutable resolved-config manifests.
+- [ ] Separate model definitions, role assignments, execution pools, objectives and native mode recipes.
+- [ ] Probe reasoning/final separation, finish reasons, token accounting, sampling/RNG controls and effective model identity.
+- [ ] Qualify streaming reassembly and preserve interrupted/malformed raw evidence if streaming is used.
+- [ ] Produce capabilities.json per native build/model/device/mode/objective, distinguishing unsupported, untested, planned, simulated and measured results.
+- [ ] Add native-derived minimal input/output fixtures; do not invent StreamyQwen flags or formats.
+
+Acceptance: both profiles resolve to distinct immutable identities; probe results
+show the actual available interfaces without claiming untested model/device fit.
+
+## 2. Durable coordinator and resident workers
+
+- [ ] Implement schema-versioned local SQLite state and immutable hashed payload storage, with one coordinator writer.
+- [ ] Store experiments, generations, seeds, episodes, requests/attempts, decisions, datasets, jobs, evaluations and append-only events.
+- [ ] Implement stable logical IDs, per-attempt provenance, transactional leases and budget reservation/reconciliation.
+- [ ] Implement atomic artifact writes and startup reconciliation of receipts, live processes and orphan files.
+- [ ] Reuse resident HTTP inference workers; distinguish Dreamer-owned workers from owner-managed endpoints.
+- [ ] Verify worker/model identity and use fresh branch contexts with correctly isolated native caches.
+- [ ] Probe host resources and native backend capabilities; implement recorded automatic GPU preference and supported CPU fallback.
+- [ ] Size supported native RAM/VRAM/cache/context/concurrency controls from available resources and explicit reserves/ceilings.
+- [ ] Add per-device leases, live admission checks and native preflight for the longest request and optimizer allocation.
+- [ ] Coordinate drain/unload/train/reload through StreamyQwen when sharing one device; preserve unrelated services.
+- [ ] Implement resume that verifies ownership/liveness and never duplicates a possibly active training job.
+- [ ] Preserve uncertain in-flight budget reservations across crashes and expose reconciliation reasons.
+- [ ] Add transactional Stable references, stale-parent rejection, verified rollback and derived report/link recovery.
+
+Acceptance: interrupted collection resumes without duplicated committed results;
+ambiguous training liveness halts dependent work rather than launching a duplicate.
+
+## 3. Randomness and bounded collection
+
+- [ ] Implement stable master/per-purpose/per-episode/per-role/per-branch/per-attempt seed derivation and persistence before dispatch.
+- [ ] Implement versioned random-concept lists and sampling, recording exact chosen terms and injected spans.
+- [ ] Implement random ordinary-token sampling through StreamyQwen tokenizer interfaces; exclude control/special/chat/tool tokens.
+- [ ] Verify exact inserted IDs when supported; provide separately labelled text-roundtrip seeding with both ID sequences when needed.
+- [ ] Implement generated/supplied/mixed question sources with explicit source provenance and eligibility.
+- [ ] Add strict proposer/final-channel schemas, self-contained question validation, abstention and duplicate/quarantine handling.
+- [ ] Collect four independent solver branches per question using pinned models and native reasoning/final channels.
+- [ ] Persist rejected questions, all branches, failures, truncated streams and repairs with costs and reasons.
+- [ ] Implement finite accepted-example, supervised-token, episode, attempt, generated-token, wall-time, disk and generation limits.
+- [ ] Separate experience-batch thresholds from native inference batching/concurrency and trainer microbatch controls.
+- [ ] Reserve evaluation resources and stop explicitly on insufficient data or budget.
+- [ ] Demonstrate bounded real collection for standard and abliterated 35B without training.
+
+Acceptance: inspect a complete episode from its exact random seed through every
+branch, including failure evidence; worker order does not change allocated seeds.
+
+## 4. Inspection and archive: available before training
+
+- [ ] Add CLI run/episode inspection and filters by variant, round, domain, seed source, role, disposition, disagreement and cost.
+- [ ] Add full-text search of saved questions, reasoning, answers and critiques using available SQLite support or a documented fallback.
+- [ ] Generate an inert portable HTML/Markdown archive and machine-readable JSON/JSONL exports without live inference.
+- [ ] Show seed payload/token IDs, all reasoning/final channels, review evidence, exclusions, training membership and artifact links.
+- [ ] Add run indexes with denominators, unfinished work, costs, model identities and artifact-integrity status.
+- [ ] Expose lineage links between seeds, earlier families, consolidation, datasets, model parents and decisions.
+- [ ] Keep accepted-only and all-attempt browsing explicit; add separate auditable annotations without editing raw evidence.
+- [ ] Add deterministic stratified review bundles, including unsuccessful and uncertain episodes, for later agent/operator review.
+
+Acceptance: another session can browse what either model dreamed about from saved
+files alone, including a run with no accepted questions.
+
+## 5. Selection and independent diagnostics
+
+- [ ] Implement deterministic replay of stored evidence, with versioned derived selections and no rewriting of original decisions.
+- [ ] Implement exact answer normalization, unit/tolerance contracts, unique 3-of-4 support and duplicate handling.
+- [ ] Implement fresh-context critics, checked blind reformulations and compatible blind answers; abstain on unresolved objections.
+- [ ] Add separately enabled open-explanation selection with reversed reviewer order and stable preference requirements.
+- [ ] Save supported preference evidence and reviewed corrections; keep unqualified/negative records out of positive SFT.
+- [ ] Build a protected independent-answer selector diagnostic bank, sealing decisions before labels are read.
+- [ ] Report first/mean/any-correct/majority results, coverage, conditional accuracy, matched-subset lift and unanimous errors.
+- [ ] Audit correct-answer derivations and document selector failure modes before scaling collection.
+- [ ] Enforce split, approximate-overlap, template and ancestry quarantine without exposing evaluation content to generation.
+
+Acceptance: compare the selector to a random branch and majority vote on the same
+accepted questions; self-consistency alone is never reported as accuracy.
+
+## 6. First native batch update: LoRA
+
+- [ ] Freeze deterministic ordered batch membership and exact dataset/config hashes, including supervised-token counts.
+- [ ] Export and inspect native LoRA inputs using the actual loader; audit causal masks, template boundaries and stop tokens.
+- [ ] Keep final-with-derivation, reasoning-plus-final and answer-only as distinct objectives.
+- [ ] Reject overlength rows and unsupported objectives; never truncate away an answer or silently change the loss.
+- [ ] Preflight actual standard and abliterated 35B recipes using available hardware and native resource controls.
+- [ ] Run a bounded real native LoRA fixture for each variant; check changed parameters through supported native evidence, fixed probe change and cold reload.
+- [ ] Verify immutable originals remain unchanged and adapters load only on the correct model variant.
+- [ ] Implement native continuation with explicit optimizer restore/reset and adapter composition semantics.
+- [ ] Implement explicitly named cumulative refit when native continuation is unavailable.
+- [ ] Complete one real batch collection -> selection -> export -> native training -> cold reload -> paired evaluation -> recorded decision.
+- [ ] Keep the pilot report-only; require explicit lineage policy for subsequent rounds without automatic qualification.
+
+Acceptance: a real StreamyQwen-produced adapter and independent paired report,
+with inspection, interruption recovery and rollback evidence.
+
+## 7. ARA and later full fine-tuning
+
+- [ ] Resolve actual native ARA objective, data units, application sites, preservation checks and continuation semantics.
+- [ ] Implement ARA-specific export/configuration through StreamyQwen, with capability validation separate from LoRA.
+- [ ] Qualify tiny ARA train/apply/reload probes for standard and abliterated 35B on supported resources.
+- [ ] Expose mode selection without assuming identical objectives or dataset schemas across modes.
+- [ ] Save preference pairs from initial collection; invoke preference training only when its native objective is supported and qualified.
+- [ ] Later: bind actual native full fine-tuning, require an approved GPU host allocation and disable CPU fallback for this mode.
+- [ ] Later: preflight full-training weights/gradients/optimizer/activations/scratch and disk using native representation/planners.
+- [ ] Later: qualify isolated full-checkpoint write, optimizer continuation, cold reload and unchanged originals for supported variants.
+
+Acceptance: selectable modes report actual supported combinations and native
+receipts; an unavailable mode fails explicitly without substitution.
+
+## 8. Iteration and comparative experiments
+
+- [ ] Add development/qualification/sealed-transfer suites, independent scoring and family-level paired uncertainty reports.
+- [ ] Implement explicit continuation policies, bounded rounds and predeclared automatic-promotion gates with retention/integrity checks.
+- [ ] Allocate fresh qualification partitions and multiple-decision error budgets before automatic promotion.
+- [ ] Add isolated fixed-lineage research mode for neutral candidates while preserving Stable.
+- [ ] Implement `--self-approval` / `evaluation.decision=self_approval` with configurable approval model, rubric, sampling, assessment questions and threshold.
+- [ ] Allow self-approval to advance a separate experimental lineage; persist raw judgments, claimed gains and policy identity without overwriting independently qualified Stable.
+- [ ] Compare self-approval decisions with fixed-lineage/independently gated runs and optional independent scores; support inspection/reporting without labels.
+- [ ] Compare standard versus abliterated 35B on matched questions/conditions and separately on autonomous discovery.
+- [ ] Implement A–E arms and a random-branch control on exactly D's accepted questions with matched supervised-token budgets.
+- [ ] Add reviewed consolidation and bounded earlier-round replay with ancestry, domain, age and family caps.
+- [ ] Add prior-fragment seeding and optional native embedding-noise seeding, each as separate qualified experiments before mixing.
+- [ ] Later, when SQW exposes it: bind native internal activation noise with layer/site, relative amplitude, distribution, seed, prefill/decode and fixed-per-request versus per-token controls; keep it distinct from ARA and fixed steering.
+- [ ] Qualify zero-noise parity, request-isolated RNG/resume, perturbation-aware caches and supported CPU/GPU paths; compare noisy discovery/solving against clean controls without modifying models in Dreamer.
+- [ ] Compare random concepts versus random tokens, training objectives and native modes one factor at a time.
+- [ ] Repeat promising results across master seeds; separate within-run intervals from training-seed variation.
+- [ ] Explore adaptive question discovery around recurring failures while retaining broad stochastic exploration.
+
+## 9. Recovery, correctness and resource acceptance
+
+- [ ] Test malformed JSON/Unicode/streams, disabled or missing reasoning, literal delimiters, unsupported masks and negative leakage into SFT.
+- [ ] Test rational equivalence, units, ties, duplicate branches, unanimous wrong answers, invalid paraphrases and reviewer order.
+- [ ] Test seed stability under reordered workers, deterministic evidence replay and byte-identical frozen dataset regeneration.
+- [ ] Test split/ancestry exclusion, replay caps and model/binding changes invalidating cached artifacts.
+- [ ] Inject crashes during requests, after export, during training, after checkpoint write and after decision before archive publication.
+- [ ] Test unknown liveness, stale leases, budget reconciliation, idempotent committed results and stale concurrent promotion rejection.
+- [ ] Test self-approval default-off behavior, reproducible recorded decisions, resume policy identity, experimental lineage isolation and unknown independent improvement when unscored.
+- [ ] Test wrong variants/adapters/cache, failed reload, unavailable GPU, supported CPU fallback and GPU-required full-training refusal.
+- [ ] Test memory/disk exhaustion without silent context/model/objective changes or interference with unrelated jobs.
+- [ ] Run deterministic simulated positive/negative/inconclusive end-to-end cases, then real native cases labelled separately.
+
+## 10. Review after several dream rounds
+
+- [ ] Export a cross-round review bundle with manifests, aggregates, deterministic samples and stable evidence links.
+- [ ] Prepare a short mini report of explored themes, representative questions, rejected branches, recurring errors and shifts across rounds.
+- [ ] Compare standard and abliterated outputs without mixing their lineages or hiding different compute budgets.
+- [ ] Link each qualitative observation to episode IDs/counts and distinguish it from independently measured improvement or transfer.
+- [ ] Include self-approval scores, self-assessed improvement and experimental lineage changes alongside any independent results.
+- [ ] Report acceptance, shared errors, generated tokens per accepted example, training costs and held-out single-attempt results.
+- [ ] Document reproduction, saved-evidence inspection, dataset regeneration, each qualified mode, resume and rollback commands.
+- [ ] Clearly state what ran, what was simulated, what remains unsupported and what findings would falsify the improvement hypothesis.
+
+Acceptance: a later agent session can inspect and report on saved dreams without
+rerunning inference, changing models or opening sealed evaluation data.
