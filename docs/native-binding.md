@@ -153,3 +153,11 @@ projection integrity do not establish better outputs; multi-round ARA execution
 and representative behavioral qualification remain open. The ARA example enables
 explicit all-branch reviews to collect material-error negatives rather than
 assuming every minority answer is flawed.
+
+The native host resource guard (`src/training_resources.h` and
+`src/training_resources.c`) uses host-wide swap-out growth: Linux reads `pswpout`
+and multiplies by page size; FreeBSD uses `v_swappgsout`. It does not attribute
+swapping to the worker. A pageout-budget stop can therefore occur while its RSS
+and available-memory limits remain satisfied. Retain the native stop receipt and
+choose an explicit finite policy for a new trial based on observed host behavior;
+do not rewrite the failed trial or describe this counter as per-process evidence.

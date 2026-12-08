@@ -326,26 +326,33 @@ class ConfigTests(Workspace):
 
 
 class ReassessmentTests(Workspace):
-    def completed_fixture(self):
+    def completed_fixture(self,mode='lora'):
         # Authored protocol fixture; no real native job or model is executed here.
         suite=self.root/'heldout.jsonl'
         suite.write_text(canonical({'question':'What is 2 + 3?','answer_kind':'integer','answer':'5'})+'\n')
         engine=self.engine({'backend':'http','episodes':1,
                             'models':{'fixture':{'model':'fixture','fingerprint':'fixture-v1','url':'http://localhost:12345'}},
                             'evaluation':{'suite':str(suite),'max_tokens':64,'bootstrap_draws':100},
-                            'training':{'target':'answer_only','recipe':{'candidate_server':{'binary':'native-serve','config':'source-template.json'}}}})
+                            'training':{'mode':mode,'target':'answer_only','recipe':{'candidate_server':{'binary':'native-serve','config':'source-template.json'}}}})
         root=engine.store.root/engine.rid
         output=root/'native-output/adapters';output.mkdir(parents=True)
         asset=output/'projection.sqwlr';asset.write_bytes(b'authored opaque protocol fixture')
         options=output/'lora-options.json'
         atomic(options,{'path_base':'options','lora':[{'path':asset.name,'scale':1,'sha256':file_hash(asset)}]})
-        engine.store.payload(engine.rid,'native-output-manifest.json',{'parent_fingerprint':'fixture-v1','files':{str(p):file_hash(p) for p in (asset,options)}})
-        engine.store.payload(engine.rid,'training.json',{'native_job_completed':True,'simulated':False,'native_exit':75,'fixture':True})
+        manifest={'parent_fingerprint':'fixture-v1','files':{str(p):file_hash(p) for p in (asset,options)}}
+        event={'event':'paused','durable':True,'steps':1,'exported':1};code=75
+        if mode=='ara':
+            asset=root/'native-output/run/projection.sqw';asset.parent.mkdir();asset.write_bytes(b'authored ARA fixture')
+            options=asset;code=0;event={'complete':True,'steps':1,'initial_loss':1,'final_loss':0.9}
+            manifest.update(mode='ara',projection=str(asset),files={str(asset):file_hash(asset)})
+            engine.store.payload(engine.rid,'native-ara-fit.json',event)
+        engine.store.payload(engine.rid,'native-output-manifest.json',manifest)
+        engine.store.payload(engine.rid,'training.json',{'native_job_completed':True,'simulated':False,'native_exit':code,'fixture':True})
         key=digest([engine.rid,'train','fixture'])
         job=root/'jobs'/key;job.mkdir(parents=True)
-        atomic(job/'stdout.log',canonical({'event':'paused','durable':True,'steps':1,'exported':1})+'\n',raw=True)
+        atomic(job/'stdout.log',canonical(event)+'\n',raw=True)
         atomic(job/'stderr.log','',raw=True)
-        atomic(job/'receipt.json',{'key':key,'returncode':75,'stdout_sha256':file_hash(job/'stdout.log'),'stderr_sha256':file_hash(job/'stderr.log')})
+        atomic(job/'receipt.json',{'key':key,'returncode':code,'stdout_sha256':file_hash(job/'stdout.log'),'stderr_sha256':file_hash(job/'stderr.log')})
         with engine.store.db:
             engine.store.db.execute('INSERT INTO jobs VALUES(?,?,?,?,?)',(key,engine.rid,'train','failed',canonical({'fixture':True})))
             engine.store.db.execute('UPDATE runs SET eval_used=256 WHERE id=?',(engine.rid,))
@@ -353,6 +360,18 @@ class ReassessmentTests(Workspace):
         template=self.root/'new-template.json'
         atomic(template,{'host':'127.0.0.1','port':18109,'max_rss_mib':4096,'min_available_mib':4096,'max_pageout_mib':1})
         return engine,template,options,asset
+
+    def test_completed_ara_projection_can_be_reassessed_without_retraining(self):
+        from sqwdreamer.reassessment import prepare,candidate_options
+        source,template,projection,_=self.completed_fixture('ara')
+        before=source.store.run(source.rid)
+        rid=prepare(source.store,source.rid,template)
+        engine=Engine(source.store,rid)
+        self.assertEqual(candidate_options(engine),projection)
+        self.assertEqual(source.store.read(rid,'source-update.json')['adaptation_mode'],'ara')
+        self.assertEqual(source.store.run(source.rid),before)
+        projection.write_bytes(b'changed')
+        with self.assertRaises(Halt):candidate_options(engine)
 
     def test_new_evaluation_keeps_source_update_and_failed_budget_immutable(self):
         from sqwdreamer.reassessment import prepare,candidate_options
@@ -410,7 +429,7 @@ class ReassessmentTests(Workspace):
         from sqwdreamer.reassessment import prepare
         engine=self.engine()
         template=self.root/'template.json';atomic(template,{})
-        with self.assertRaisesRegex(Halt,'completed native LoRA update'):
+        with self.assertRaisesRegex(Halt,'completed native LoRA or ARA update'):
             prepare(engine.store,engine.rid,template)
 
 
