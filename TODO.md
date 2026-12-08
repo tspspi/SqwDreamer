@@ -10,7 +10,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 46 local tests
+Status reconciled against the implementation on 8 December 2026: 47 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.

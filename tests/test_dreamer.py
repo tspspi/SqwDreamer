@@ -159,6 +159,21 @@ class ConfigTests(Workspace):
 
 
 class SelectionTests(unittest.TestCase):
+    def test_authored_diagnostic_keys_have_independent_exact_checks(self):
+        from fractions import Fraction
+        from math import comb
+        root=Path(__file__).parent/'fixtures'
+        labels=[json.loads(line) for line in (root/'selector-labels.jsonl').read_text().splitlines()]
+        questions=[json.loads(line) for line in (root/'selector-questions.jsonl').read_text().splitlines()]
+        recurrence=2
+        for _ in range(5):recurrence=2*recurrence+1
+        expected=[Fraction(4*3,comb(7,2)),sum(2*x+3*y==17 for x in range(9) for y in range(6)),recurrence]
+        self.assertEqual(len(labels),len(expected))
+        for question,label,answer in zip(questions,labels,expected):
+            self.assertNotIn('answer',question)
+            self.assertEqual(question['question'],label['question'])
+            self.assertEqual(Fraction(label['answer']),answer)
+
     def fixtures(self):
         q={'question':'Compute three divided by four.','answer_kind':'rational'}
         solutions=[{'finish_reason':'stop','solution':{'answer':value,'derivation':str(i)}} for i,value in enumerate(['3/4','0.75','6/8','2/3'])]
