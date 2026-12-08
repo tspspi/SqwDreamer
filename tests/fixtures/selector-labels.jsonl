@@ -1,0 +1,3 @@
+{"question": "A bag contains 4 red and 3 blue counters. Two counters are drawn uniformly without replacement. What is the probability that exactly one is red? Give an exact rational number.", "domain": "probability", "answer_kind": "rational", "answer": "4/7"}
+{"question": "Let x and y be integers satisfying 2*x + 3*y = 17, with x >= 0 and y >= 0. How many ordered pairs (x,y) satisfy these conditions? Give the exact integer.", "domain": "integer_constraints", "answer_kind": "integer", "answer": "3"}
+{"question": "A sequence has a_1 = 2 and a_(n+1) = 2*a_n + 1 for every integer n >= 1. What is a_6? Give the exact integer.", "domain": "recurrence", "answer_kind": "integer", "answer": "95"}

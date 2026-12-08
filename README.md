@@ -121,6 +121,12 @@ has its own configurable model and sampling settings. This checks model-judged
 equivalence; independently labelled diagnostics are still needed to measure
 selection accuracy. Existing saved decisions retain their original policy.
 
+For a small training-ineligible diagnostic, adapt
+`profiles/selector-diagnostic.example.json`, collect with `--until select`, then
+run `diagnose --storage STORAGE --run RUN_ID --labels tests/fixtures/selector-labels.jsonl`.
+The [authored fixture bank](tests/fixtures/README.md) has independently checkable
+answers and is only a pipeline test, not a promotion benchmark.
+
 ## Independent strands and guided discovery
 
 `study.strands` sets independent repetitions; `study.iterations` sets the planned
