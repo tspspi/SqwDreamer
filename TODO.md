@@ -73,7 +73,7 @@ finishing every strand or relaxing selection checks.
 ## 1. Native binding and initial profiles
 
 - [ ] Inspect the authoritative StreamyQwen checkout, applicable instructions, current changes, native APIs/help, loaders, trainers and tests; preserve unrelated work.
-- [ ] Write a source-cited native binding note with actual inference, LoRA, ARA and full-training interfaces and supported file contracts.
+- [x] Write a source-cited native binding note with actual inference, LoRA and ARA contracts, and explicitly record the unqualified full-training binding: [native binding](docs/native-binding.md).
 - [ ] Resolve actual standard-35B and abliterated-35B packages, tokenizer/templates, fingerprints and allowed storage/hosts.
 - [ ] Add portable profiles for both variants with separately resolved local paths and no embedded credentials.
 - [x] Implement strict configuration validation, explicit defaults and immutable resolved-config manifests.
