@@ -8,6 +8,37 @@ does not mean its implementation or native qualification is complete.
 Design: [DESIGN_DOCUMENT.md](DESIGN_DOCUMENT.md).
 Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
+## Current readiness and first-run gates
+
+Status reconciled against the implementation on 8 December 2026: 40 local tests
+pass. Checkboxes below describe their complete requirement; an open compound
+item may already have substantial implementation. Local tests and simulated
+runs do not establish native model quality or hardware capacity.
+
+- [x] Implement and test observation-study scheduling, independent strands, resume and extension with larger future batches/additional iterations, without repeating completed slots.
+- [x] Implement and test explicit renewed time allocations while preserving historical run configuration and charged budgets.
+- [x] Implement and test cumulative LoRA dataset refit with prior-batch hashes, deduplication and strand isolation; distinguish it from optimizer continuation.
+- [x] Test read-only inspection/search while the coordinator holds its writer lock.
+- [x] Mechanically exercise real abliterated-model chat collection, topic-free random-token chat and separately verified raw continuation; archive all outcomes.
+- [x] Mechanically exercise an isolated native abliterated LoRA update, changed loss and cold adapter reload; this is not evidence of held-out improvement.
+- [x] Mechanically exercise sequential owned parent/candidate evaluation and cleanup; retain resource-guard failures separately.
+- [ ] Requalify the corrected training/chat serialization and native causal-mask/EOS audit on the actual native loader for both variants.
+- [ ] Strengthen blind reformulation checks and run a real independent selector diagnostic before useful-topic learning experiments.
+- [ ] Qualify the complete collected-batch -> native update -> cold evaluation -> recorded decision path using the current implementation.
+- [ ] Exercise learning-strand handoff and recovery across at least two small cumulative-refit rounds; observation-strand scheduling already has local tests.
+- [ ] Run a representative collection/training pilot to measure usable batch size, memory, throughput and evaluation reserve before committing to a deadline schedule.
+- [ ] Jointly select the initial topic/condition and bounded run plan before launching the real experiments.
+
+Frozen-model observation can start before these learning-specific gates pass,
+after agreeing its condition and budget. ARA qualification, automatic promotion,
+self-approved advancement, activation noise and later full fine-tuning are not
+prerequisites for a first explicitly report-only LoRA experiment. They remain
+open project work rather than silently implied capabilities.
+
+The requested first execution window ends at 12:00 Europe/Vienna on 8 December
+2026. Studies can be extended afterwards; this deadline does not require
+finishing every strand or relaxing selection checks.
+
 ## 0. Agreed direction
 
 - [x] Formalize the approach and staged implementation in these two documents.
@@ -87,7 +118,7 @@ branch, including failure evidence; worker order does not change allocated seeds
 ## 4. Inspection and archive: available before training
 
 - [ ] Add CLI run/episode inspection and filters by variant, round, domain, seed source, role, disposition, disagreement and cost.
-- [ ] Add full-text search of saved questions, reasoning, answers and critiques using available SQLite support or a documented fallback.
+- [x] Add full-text search of saved questions, reasoning, answers and critiques using available SQLite support or a documented fallback (bounded, escaped SQL LIKE search).
 - [x] Generate an inert portable HTML/Markdown archive and machine-readable JSON/JSONL exports without live inference.
 - [ ] Show seed payload/token IDs, all reasoning/final channels, review evidence, exclusions, training membership and artifact links.
 - [ ] Add run indexes with denominators, unfinished work, costs, model identities and artifact-integrity status.
@@ -123,7 +154,7 @@ accepted questions; self-consistency alone is never reported as accuracy.
 - [ ] Run a bounded real native LoRA fixture for each variant; check changed parameters through supported native evidence, fixed probe change and cold reload.
 - [ ] Verify immutable originals remain unchanged and adapters load only on the correct model variant.
 - [ ] Implement native continuation with explicit optimizer restore/reset and adapter composition semantics.
-- [ ] Implement explicitly named cumulative refit when native continuation is unavailable.
+- [x] Implement explicitly named cumulative refit when native continuation is unavailable; native multi-round execution qualification remains open above.
 - [ ] Complete one real batch collection -> selection -> export -> native training -> cold reload -> paired evaluation -> recorded decision.
 - [ ] Keep the pilot report-only; require explicit lineage policy for subsequent rounds without automatic qualification.
 
