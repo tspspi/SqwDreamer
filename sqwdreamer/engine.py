@@ -43,6 +43,9 @@ class Engine:
         settings = {'instruction':INSTRUCTIONS[role], 'top_p':self.cfg['sampling']['top_p'],
                     'temperature':self.cfg['roles'][role].get('temperature',self.cfg['sampling']['temperature']),
                     'max_tokens':self.cfg['roles'][role]['max_tokens']}
+        if self.cfg.get('purpose')=='observation':settings['instruction']=''
+        if 'instruction' in self.cfg['roles'][role]:settings['instruction']=self.cfg['roles'][role]['instruction']
+        settings['input_mode']=self.cfg['roles'][role].get('input_mode','chat')
         if 'enable_thinking' in self.cfg['roles'][role]:
             settings['enable_thinking']=self.cfg['roles'][role]['enable_thinking']
         model = self.cfg['roles'][role]['model']
@@ -158,6 +161,7 @@ class Engine:
                 question.get('answer_kind') in ('integer','rational','choice','set','short_text'))
 
     def collect(self):
+        if self.cfg.get('purpose')=='observation':return self.observe()
         self.store.state(self.rid,'collecting')
         protected = set()
         for field in ('suite','quarantine'):
@@ -218,9 +222,41 @@ class Engine:
         self.store.state(self.rid,'selected')
         return self.store.episodes(self.rid)
 
+    def observe(self):
+        self.store.state(self.rid,'collecting')
+        for number in range(self.cfg['episodes']):
+            self.check_limits()
+            ep=self.store.episode(self.rid,number)
+            if ep and ep.get('decision'):continue
+            if ep is None:
+                settings=self.cfg['seeding']
+                evidence={'strategy':settings['strategy'],'seed':seed(self.cfg['master_seed'],self.cfg['experiment'],self.cfg['generation'],number,'observation')}
+                if settings['strategy']=='unseeded':
+                    prompt='Continue.'
+                elif settings['strategy']=='concepts':
+                    rng=random.Random(evidence['seed'])
+                    evidence['concepts']=rng.sample(sorted(set(settings['concepts'])),rng.randint(settings['min_terms'],settings['max_terms']))
+                    prompt=' '.join(evidence['concepts'])
+                else:
+                    raise Halt('observation currently supports unseeded and concept contexts')
+                if settings.get('initial_thought') and (self.cfg['generation']==0 or settings['thought_scope']=='every_round'):
+                    evidence['initial_thought']=settings['initial_thought']
+                    prompt=settings['initial_thought']+'\n'+prompt
+                ep={'number':number,'purpose':'observation','seed':evidence,'question':{'question':prompt,'domain':'unclassified','answer_kind':'open_continuation'},
+                    'solutions':[],'decision':None}
+                self.store.save_episode(self.rid,number,ep)
+            for branch in range(len(ep['solutions']),self.cfg['branches']):
+                reply=self.request(number,'solver',ep['question']['question'],branch)
+                ep['solutions'].append({'request_key':reply['request_key'],'finish_reason':reply['finish_reason'],'unfiltered':True})
+                self.store.save_episode(self.rid,number,ep)
+            ep['decision']={'selected':None,'reason':'observation_only_no_approval_filter','training_eligible':False}
+            self.store.save_episode(self.rid,number,ep,'observed')
+        self.store.state(self.rid,'selected')
+        return self.store.episodes(self.rid)
+
     def export(self):
-        if self.cfg.get('purpose')=='diagnostic':
-            raise Halt('diagnostic episodes are permanently ineligible for training export')
+        if self.cfg.get('purpose') in ('diagnostic','observation'):
+            raise Halt('diagnostic/observation episodes are ineligible for training export')
         cfg = self.cfg['training']
         if cfg['mode'] not in ('lora','ara') or cfg['target'] == 'reasoning_plus_final':
             raise Halt('native exporter for this mode/target is not yet qualified; retained collection remains inspectable')

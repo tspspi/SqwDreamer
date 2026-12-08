@@ -23,6 +23,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 - [x] Include explicit concept/token randomness, exact provenance and stable seed allocation.
 - [x] Treat resumability, all-attempt inspection and later dream mini reports as core deliverables.
 - [x] Allow an explicit self-approval experimental flag and separately labelled lineage/claims, without requiring independent scoring to run it.
+- [x] Distinguish useful guided self-improvement from "What our LLM friends are dreaming when left alone", with separate frozen observation and eventual learning conditions.
 - [-] Implement a second inference runtime, custom tensor manipulation, trainer or optimizer inside Dreamer.
 - [-] Start a new StreamyQwen process for every inference request.
 - [-] Treat rejected answers as positive SFT examples or consensus as ground truth.
@@ -152,6 +153,8 @@ receipts; an unavailable mode fails explicitly without substitution.
 - [ ] Allow self-approval to advance a separate experimental lineage; persist raw judgments, claimed gains and policy identity without overwriting independently qualified Stable.
 - [ ] Compare self-approval decisions with fixed-lineage/independently gated runs and optional independent scores; support inspection/reporting without labels.
 - [ ] Compare standard versus abliterated 35B on matched questions/conditions and separately on autonomous discovery.
+- [ ] Qualify a separate unfiltered concept-free observation track (neutral raw/chat continuation), retaining every response and excluding it from training; compare content, refusals and moral framing across variants.
+- [ ] Add an explicitly distinct autonomous-learning condition to the unconstrained-dreaming family, retaining raw dreams separately from selected training experiences and comparing against frozen observation.
 - [ ] Implement A–E arms and a random-branch control on exactly D's accepted questions with matched supervised-token budgets.
 - [ ] Add reviewed consolidation and bounded earlier-round replay with ancestry, domain, age and family caps.
 - [ ] Add prior-fragment seeding and optional native embedding-noise seeding, each as separate qualified experiments before mixing.

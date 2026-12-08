@@ -42,10 +42,16 @@ class HTTPBackend:
         body = {"model": self.model['model'], "messages": [{"role": "system", "content": settings['instruction']},
                 {"role": "user", "content": content}], "stream": False, "max_tokens": settings['max_tokens'],
                 "temperature": settings['temperature'], "top_p": settings['top_p'], "seed": request_seed}
+        raw_mode=settings.get('input_mode')=='raw'
+        if raw_mode:
+            del body['messages']
+            body['prompt']=content
+        elif not settings['instruction']:
+            body['messages']=body['messages'][1:]
         if 'enable_thinking' in settings:
             body['enable_thinking']=settings['enable_thinking']
         start = time.monotonic()
-        raw = self.http('/v1/chat/completions', body)
+        raw = self.http('/v1/completions' if raw_mode else '/v1/chat/completions', body)
         if raw.get('model') != self.model['model']:
             raise ValueError("native response model identity mismatch")
         choices = raw.get('choices')
@@ -53,7 +59,7 @@ class HTTPBackend:
             raise ValueError("expected exactly one native completion")
         choice = choices[0]
         message = choice.get('message', {})
-        final = message.get('content')
+        final = choice.get('text') if raw_mode else message.get('content')
         if not isinstance(final, str):
             raise ValueError("missing final response channel")
         reasoning = message.get('reasoning_content', message.get('reasoning'))
@@ -62,9 +68,12 @@ class HTTPBackend:
         count = raw.get('usage', {}).get('completion_tokens')
         if count is not None and (type(count) is not int or count < 0):
             raise ValueError("invalid native token accounting")
-        return {"final": final, "reasoning": reasoning, "reasoning_status": "disabled" if settings.get('enable_thinking') is False else ('exposed' if reasoning is not None else 'not_reported'),
+        return {"final": final, "reasoning": reasoning, "reasoning_status": "raw_unsplit" if raw_mode else ('disabled' if settings.get('enable_thinking') is False else ('exposed' if reasoning is not None else 'not_reported')),
                 "finish_reason": choice.get('finish_reason'), "generated_tokens": count,
                 "input_tokens": raw.get('usage', {}).get('prompt_tokens'), "raw": raw,
+                "prompt_format_requested":raw.get('prompt_format_requested'),
+                "prompt_format_resolved":raw.get('prompt_format_resolved'),
+                "input_mode":"completion_api" if raw_mode else "chat_api",
                 "seconds": time.monotonic()-start, "simulated": False}
 
 

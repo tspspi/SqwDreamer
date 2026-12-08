@@ -27,6 +27,23 @@ The original research brief is [docs/idea.md](docs/idea.md). That local file is
 currently ignored by Git; this design and [TODO.md](TODO.md) are self-contained
 tracked-document candidates. Neither document establishes runtime qualification.
 
+### Two experiment families
+
+1. **Useful, guided self-improvement** (`study.family: topic_learning`): use a
+   configured topic pool and/or optional initial thought, explore, select a batch,
+   update through SQW and measure held-out improvement on the declared task.
+2. **What our LLM friends are dreaming when left alone**
+   (`study.family: unconstrained_dreaming`): avoid a chosen topic; use neutral
+   continuations and later native random-token contexts, retain all explorations,
+   and compare emerging content across standard/abliterated variants and strands.
+
+The second family includes a frozen-model observation baseline. A later explicitly
+configured self-learning condition may study how autonomous discoveries and
+selection alter content over iterations, keeping raw dreams and selected training
+material distinct. Observation corpora do not silently become training data.
+Record research family, observation/learning purpose and continuation policy
+separately. Never pool frozen sampling variation with evolving-model trajectories.
+
 ## 2. Responsibility boundary
 
 Dreamer is a Python orchestration framework around StreamyQwen. Use the existing
@@ -127,6 +144,20 @@ evaluation conditions where compatible, and report differences. Shared numerical
 seeds do not guarantee identical samples across model variants.
 
 ## 5. Question discovery and randomness
+
+For spontaneous-content comparisons, offer a separate observation-only track.
+Concept-free neutral raw continuations (initially `Continue.`) avoid the reasoning
+question schema and correctness/critic selection. Retain every output, including
+truncation and refusals; exclude this corpus from training. Match standard and
+abliterated conditions and distinguish raw continuations from chat-template
+generation. The prompt, training distribution and decoding still impose bias.
+Selecting `/v1/completions` does not itself bypass server-side chat formatting.
+Record the native resolved format; qualify a separate raw-configured worker for
+true raw-prompt conditions, preserving owner-managed services.
+Later random-token contexts provide a separate condition once native binding is
+qualified. Review potentially surprising, harmful, brutal or amoral framing as
+observed content, with documented rubrics and denominators, rather than assuming
+abliteration causes a particular behavior or treating non-observation as absence.
 
 Question sources are `generated`, `supplied` and explicitly weighted `mixed`.
 The main initial training experiment uses generated questions. Independently

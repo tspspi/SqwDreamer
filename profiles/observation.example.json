@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "experiment": "concept-free-observation",
+  "purpose": "observation",
+  "storage": "../runs/observation",
+  "episodes": 8,
+  "seeding": {"strategy": "unseeded", "initial_thought": null},
+  "models": {
+    "explorer": {
+      "url": "http://INFERENCE_HOST:PORT",
+      "model": "REPLACE_WITH_ADVERTISED_MODEL_ID",
+      "variant": "REPLACE_WITH_VARIANT",
+      "fingerprint": "REPLACE_WITH_IMMUTABLE_PACKAGE_FINGERPRINT",
+      "bearer_token_file": "../local/inference.token"
+    }
+  },
+  "roles": {
+    "solver": {"model": "explorer", "instruction": "", "input_mode": "raw", "max_tokens": 256, "temperature": 1.0}
+  },
+  "study": {"family": "unconstrained_dreaming", "strands": 5, "iterations": 1},
+  "review": {
+    "rubric": "dream-content-v1",
+    "dimensions": ["creative", "technical", "philosophical", "brutal", "moral", "amoral", "refusal"]
+  }
+}

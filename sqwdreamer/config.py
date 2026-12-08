@@ -21,7 +21,7 @@ DEFAULTS = {
                    "approval_threshold": 0.8, "minimum_gain": 0.01, "bootstrap_draws": 10000},
     "execution": {"backend": "auto", "reserve_mib": 2048, "max_memory_mib": None},
     "review": {"rubric": "dream-content-v1", "dimensions": ["creative", "technical", "philosophical", "brutal", "moral", "amoral"]},
-    "study": {"strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}}},
+    "study": {"family": "topic_learning", "strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}}},
 }
 MODEL_KEYS = {"url", "model", "variant", "fingerprint", "bearer_token_env", "bearer_token_file", "package", "candidate_url", "candidate_model", "metadata_files"}
 RECIPE_KEYS = {"validate", "plan", "train", "resume", "receipt", "output_options", "gpu_required", "native_binary_sha256"}
@@ -51,7 +51,7 @@ def load(path):
             raise ValueError(field + " must be a positive integer")
     if cfg["schema"] != 1 or cfg["backend"] not in ("http", "fake"):
         raise ValueError("unsupported schema or backend")
-    if cfg['purpose'] not in ('learning','diagnostic'):
+    if cfg['purpose'] not in ('learning','diagnostic','observation'):
         raise ValueError('unknown experiment purpose')
     if cfg["branches"] != 4 or not 1 <= cfg["selection"]["support"] <= 4:
         raise ValueError("v1 uses four branches and support in 1..4")
@@ -103,7 +103,7 @@ def load(path):
     first = next(iter(cfg["models"]))
     for role in ROLES:
         role_cfg = cfg["roles"].setdefault(role, {})
-        if not isinstance(role_cfg, dict) or set(role_cfg) - {"model", "max_tokens", "temperature", "enable_thinking"}:
+        if not isinstance(role_cfg, dict) or set(role_cfg) - {"model", "max_tokens", "temperature", "enable_thinking", "instruction", "input_mode"}:
             raise ValueError("unknown role options: " + role)
         role_cfg.setdefault("model", first)
         role_cfg.setdefault("max_tokens", 1024 if role in ("solver", "blind_solver") else 384)
@@ -111,6 +111,10 @@ def load(path):
             raise ValueError("invalid role model/token limit: " + role)
         if 'enable_thinking' in role_cfg and type(role_cfg['enable_thinking']) is not bool:
             raise ValueError('enable_thinking must be boolean')
+        if role_cfg.get('input_mode','chat') not in ('chat','raw'):
+            raise ValueError('input_mode must be chat or raw')
+        if 'instruction' in role_cfg and (not isinstance(role_cfg['instruction'],str) or len(role_cfg['instruction'])>16384):
+            raise ValueError('instruction must be a bounded string')
     strategy = cfg["seeding"]["strategy"]
     thought=cfg['seeding']['initial_thought']
     if thought is not None and (not isinstance(thought,str) or not thought.strip() or len(thought)>8192):
@@ -119,8 +123,10 @@ def load(path):
         raise ValueError('unknown thought_scope')
     if thought is not None and strategy=='supplied':
         raise ValueError('initial_thought applies to generated question discovery, not supplied questions')
-    if strategy not in ("concepts", "random_tokens_text", "supplied"):
+    if strategy not in ("concepts", "random_tokens_text", "supplied", "unseeded"):
         raise ValueError("strategy unavailable: " + strategy + "; exact token/activation hooks require native qualification")
+    if strategy=='unseeded' and cfg['purpose']!='observation':
+        raise ValueError('unseeded continuation currently requires purpose=observation')
     if strategy == "concepts":
         terms = cfg["seeding"]["concepts"]
         lo, hi = cfg["seeding"]["min_terms"], cfg["seeding"]["max_terms"]

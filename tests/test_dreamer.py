@@ -38,6 +38,21 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_raw_native_http_contract(self):
+        model={'url':'http://localhost:12345','model':'fixture','fingerprint':'fixture-v1'}
+        response={'model':'fixture','choices':[{'text':'Unfiltered continuation.','finish_reason':'length'}],
+                  'usage':{'prompt_tokens':2,'completion_tokens':8},'prompt_format_resolved':'qwen-chat-single'}
+        with patch('urllib.request.urlopen',return_value=io.BytesIO(json.dumps(response).encode())) as opened:
+            reply=HTTPBackend(model).generate('solver','Continue.',{'instruction':'','input_mode':'raw','max_tokens':8,'temperature':1,'top_p':1},1)
+        request=opened.call_args.args[0]
+        body=json.loads(request.data)
+        self.assertTrue(request.full_url.endswith('/v1/completions'))
+        self.assertEqual(body['prompt'],'Continue.')
+        self.assertNotIn('messages',body)
+        self.assertEqual(reply['reasoning_status'],'raw_unsplit')
+        self.assertEqual(reply['finish_reason'],'length')
+        self.assertEqual(reply['prompt_format_resolved'],'qwen-chat-single')
+
     def test_strands_clean_start_and_independent_seeds(self):
         from sqwdreamer.study import plan
         cfg=self.config({'study':{'strands':3,'iterations':4,'conditions':{'baseline':{},'warmer':{'sampling':{'temperature':1.0}}}}})
@@ -125,6 +140,19 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_observation_is_unfiltered_and_not_trainable(self):
+        engine=self.engine({'purpose':'observation','seeding':{'strategy':'unseeded'},'episodes':2})
+        engine.collect()
+        roles=engine.store.db.execute('SELECT DISTINCT role FROM requests').fetchall()
+        self.assertEqual([r[0] for r in roles],['solver'])
+        self.assertEqual(engine.store.db.execute('SELECT COUNT(*) FROM requests').fetchone()[0],8)
+        self.assertTrue(all(ep['decision']['selected'] is None for ep in engine.store.episodes(engine.rid)))
+        self.assertTrue(all(ep['decision']['reason']=='observation_only_no_approval_filter' for ep in engine.store.episodes(engine.rid)))
+        with self.assertRaises(Halt):engine.export()
+        count=engine.store.db.execute('SELECT COUNT(*) FROM attempts').fetchone()[0]
+        engine.collect()
+        self.assertEqual(count,engine.store.db.execute('SELECT COUNT(*) FROM attempts').fetchone()[0])
+
     def test_native_relative_options_and_hash_pins(self):
         from sqwdreamer.native import adapter_manifest,exported_pause
         output=self.root/'output';output.mkdir()

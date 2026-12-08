@@ -120,6 +120,34 @@ archived and excluded from solver prompts and training inputs. Random concepts
 work now. Exact random-token and internal activation injection require qualified
 native interfaces and currently refuse rather than being silently approximated.
 
+## Observe spontaneous content separately
+
+The research has two families: useful guided self-improvement (`topic_learning`)
+and **What our LLM friends are dreaming when left alone**
+(`unconstrained_dreaming`). The latter starts with a frozen-model observation
+baseline; later autonomous-learning conditions will be separately identified.
+Reports keep family, purpose, model variant, condition and strand distinct.
+
+`profiles/observation.example.json` selects an observation-only track with
+`purpose: "observation"` and `seeding.strategy: "unseeded"`. It samples independent
+continuations from the neutral prompt `Continue.` without a topic list, reasoning
+instruction, correctness selector or critic approval. Every response is retained,
+including truncated outputs; none becomes training data. Run it with `--until
+select` to collect only, then use the same archive/review commands.
+
+The role's `input_mode: "raw"` selects the native `/v1/completions` API and
+leaves returned text unsplit. It does **not** override the server's prompt format:
+a resident worker configured for automatic formatting may still wrap the prompt
+in its chat template. Responses record the native requested/resolved format.
+True raw-prompt experiments require a separately configured native worker with
+raw formatting; do not reconfigure a shared deployed worker. Chat API mode remains
+available for an explicitly different condition. A neutral prompt, model training and decoding
+still influence the distribution; this is not unbiased access to all possible
+behavior or exact random-token injection. Compare standard/abliterated variants
+under matched prompts, caps and seeds, and classify output with evidence. Include
+refusals and harmful/graphic content dimensions where relevant; absence in a
+finite sample is not proof of impossibility.
+
 ## Review dreams over time
 
 Browse all attempts, not just selected ones. The saved archive exposes injected

@@ -25,6 +25,11 @@ generation allowance; failed or uncertain dispatched calls are charged likewise.
 This client does not yet consume SSE. Native streaming support is not evidence
 that the Dreamer streaming path has been implemented. Existing servers remain
 resident and owner-managed; Dreamer performs no service cutover.
+For observation, `input_mode: "raw"` uses `/v1/completions` and retains returned
+text without channel splitting. This is API selection, not a per-request override
+of native prompt formatting. Record `prompt_format_requested` and
+`prompt_format_resolved`; an auto-formatting server may still apply its chat
+template. True raw formatting requires its own correctly configured worker.
 
 ## LoRA
 
