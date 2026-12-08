@@ -10,7 +10,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 73 local tests
+Status reconciled against the implementation on 8 December 2026: 75 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.
@@ -179,7 +179,8 @@ with inspection, interruption recovery and rollback evidence.
 - [ ] Resolve actual native ARA objective, data units, application sites, preservation checks and continuation semantics.
 - [x] Enumerate ARA-admitted tensor names/shapes through SQW metadata APIs and validate authored positive/negative native records for both variants; no capture/fitting/application qualification is implied.
 - [x] Execute a bounded native abliterated ARA capture/one-step fit/checkpoint/export fixture and validate its projection through SQW; objective loss increased, so this is not a quality result.
-- [x] Bind standalone single-module ARA completion and managed cold-start arguments, with finite-loss/export checks and native projection hashes; local tests pass, actual cold application remains open below.
+- [x] Bind standalone single-module ARA completion and managed cold-start arguments, with finite-loss/export checks and native projection hashes; native behavioral and multi-round qualification remain open.
+- [x] Cold-load the abliterated fixture projection through SQW's native ARA runtime and complete a bounded inference; reconcile the exited owned worker without sending another signal.
 - [x] Add an explicit all-branch critic-review option for supported negative/preference collection, preserving positive eligibility rules and recording the setting in study identity.
 - [ ] Implement ARA-specific export/configuration through StreamyQwen, with capability validation separate from LoRA.
 - [ ] Qualify tiny ARA train/apply/reload probes for standard and abliterated 35B on supported resources.

@@ -19,3 +19,9 @@ its results.
 `approval-questions.jsonl` contains separately authored, unlabelled examples for
 the opt-in approval policy. It supplies no accuracy oracle and is excluded from
 training discovery when configured as `evaluation.approval_questions`.
+
+`engineering-selector-questions.jsonl` and its separate answer key add six
+authored circuit/mechanics checks for the selected pilot area. Exact arithmetic
+tests independently verify Ohm's law, series/parallel currents, net force,
+perpendicular torque and work. These diagnostic questions remain separate from
+training discovery and do not establish general selector accuracy.

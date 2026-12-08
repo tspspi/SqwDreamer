@@ -372,6 +372,18 @@ class ApprovalTests(Workspace):
 
 
 class SelectionTests(unittest.TestCase):
+    def test_engineering_diagnostic_keys_have_exact_physical_arithmetic(self):
+        from fractions import Fraction
+        root=Path(__file__).parent/'fixtures'
+        labels=[json.loads(line) for line in (root/'engineering-selector-labels.jsonl').read_text().splitlines()]
+        questions=[json.loads(line) for line in (root/'engineering-selector-questions.jsonl').read_text().splitlines()]
+        expected=[Fraction(24,8),Fraction(60,12+18),12*(Fraction(1,6)+Fraction(1,3)),4*3,20*Fraction(1,4),12*5]
+        self.assertEqual(len(labels),len(expected))
+        for question,label,answer in zip(questions,labels,expected):
+            self.assertNotIn('answer',question)
+            self.assertEqual(question['question'],label['question'])
+            self.assertEqual(Fraction(label['answer']),answer)
+
     def test_authored_diagnostic_keys_have_independent_exact_checks(self):
         from fractions import Fraction
         from math import comb
@@ -433,6 +445,16 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_worker_stop_waits_through_identity_transition_without_another_signal(self):
+        from sqwdreamer.workers import stop
+        state=self.root/'owner';state.mkdir()
+        atomic(state/'owner.json',{'owned':True,'pid':123456,'process_identity':'original native process'})
+        with (patch('sqwdreamer.workers.verify_owner',return_value=True),
+              patch('sqwdreamer.workers.process_identity',side_effect=['exiting transition',None]),
+              patch('sqwdreamer.workers.os.kill') as kill,patch('sqwdreamer.workers.time.sleep')):
+            result=stop(state)
+        self.assertTrue(result['stopped']);kill.assert_called_once()
+
     def test_ara_requires_completed_fit_and_isolated_export(self):
         from sqwdreamer.native import ara_export
         output=self.root/'output';run=output/'run';run.mkdir(parents=True)

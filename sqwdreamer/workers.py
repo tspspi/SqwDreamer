@@ -133,14 +133,18 @@ def stop(state,timeout=30):
         if not verify_owner(owner):return {'stopped':True,'already_absent':True}
         os.kill(owner['pid'],signal.SIGTERM)
         deadline=time.monotonic()+timeout
+        changed=False
         while time.monotonic()<deadline:
             current=process_identity(owner['pid'])
             if current is None or '<defunct>' in current:
                 atomic(state/'stopped.json',{'pid':owner['pid'],'stopped':True,'time':time.time()})
                 return {'stopped':True,'pid':owner['pid']}
             if current!=owner['process_identity']:
-                raise RuntimeError('PID changed while stopping; no further signal sent')
+                # Exiting processes can briefly lose their argv before disappearing.
+                # Observe only: a changed/reused PID is never signalled again.
+                changed=True
             time.sleep(.2)
+        if changed:raise RuntimeError('PID changed while stopping; no further signal sent')
         raise RuntimeError('owned worker did not exit; no kill escalation performed')
 
 
