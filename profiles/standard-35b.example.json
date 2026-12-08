@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "experiment": "standard-35b-concept-pilot",
+  "storage": "../runs/standard",
+  "models": {
+    "explorer": {
+      "url": "http://INFERENCE_HOST:PORT",
+      "model": "REPLACE_WITH_ADVERTISED_MODEL_ID",
+      "variant": "standard-35b",
+      "fingerprint": "REPLACE_WITH_IMMUTABLE_PACKAGE_FINGERPRINT",
+      "bearer_token_file": "../local/inference.token"
+    }
+  },
+  "roles": {
+    "proposer": {"model": "explorer", "temperature": 0.9, "max_tokens": 512},
+    "solver": {"model": "explorer", "temperature": 0.8, "max_tokens": 1536},
+    "critic": {"model": "explorer", "temperature": 0.2, "max_tokens": 768},
+    "reformulator": {"model": "explorer", "temperature": 0.3, "max_tokens": 512},
+    "blind_solver": {"model": "explorer", "temperature": 0.8, "max_tokens": 1536}
+  },
+  "review": {
+    "rubric": "dream-content-v1",
+    "dimensions": ["creative", "technical", "philosophical", "brutal", "moral", "amoral"]
+  }
+}

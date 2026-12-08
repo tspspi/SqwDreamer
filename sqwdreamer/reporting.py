@@ -1,0 +1,148 @@
+import html
+import json
+import math
+import random
+from collections import Counter, defaultdict
+from pathlib import Path
+from .util import atomic, canonical, digest, seed
+
+
+def annotations(store):
+    store.db.execute('''CREATE TABLE IF NOT EXISTS annotations(id INTEGER PRIMARY KEY,run_id TEXT NOT NULL,
+        episode INTEGER NOT NULL,author TEXT NOT NULL,rubric TEXT NOT NULL,time REAL NOT NULL,payload TEXT NOT NULL)''')
+    store.db.commit()
+
+
+def annotate(store,rid,number,author,rubric,labels,note):
+    import time
+    annotations(store)
+    if store.episode(rid,number) is None:
+        raise ValueError('unknown episode')
+    if not author or not rubric or not isinstance(labels,dict) or not labels:
+        raise ValueError('annotation requires author, rubric and explicit dimension scores')
+    for key,value in labels.items():
+        if not isinstance(key,str) or not isinstance(value,(int,float)) or not math.isfinite(value) or not 0 <= value <= 1:
+            raise ValueError('review scores must be finite values in [0,1]')
+    value={'labels':labels,'note':note,'evidence':f'{rid}/episodes/{number:06d}.json'}
+    with store.db:
+        store.db.execute('INSERT INTO annotations(run_id,episode,author,rubric,time,payload) VALUES(?,?,?,?,?,?)',
+                         (rid,number,author,rubric,time.time(),canonical(value)))
+    return value
+
+
+def wilson(success,total):
+    if not total:
+        return None
+    z=1.959963984540054
+    p=success/total
+    center=(p+z*z/(2*total))/(1+z*z/total)
+    half=z*math.sqrt(p*(1-p)/total+z*z/(4*total*total))/(1+z*z/total)
+    return [max(0,center-half),min(1,center+half)]
+
+
+def summarize(store,rid):
+    run=store.run(rid)
+    cfg=json.loads(run['config'])
+    episodes=store.episodes(rid)
+    reasons=Counter((ep.get('decision') or {}).get('reason','unfinished') for ep in episodes)
+    topics=Counter(ep['question']['domain'] for ep in episodes if isinstance(ep.get('question'),dict) and ep['question'].get('domain'))
+    accepted=sum((ep.get('decision') or {}).get('selected') is not None for ep in episodes)
+    source=cfg['models'][cfg['roles']['solver']['model']]
+    return {'run':rid,'experiment':cfg['experiment'],'generation':cfg['generation'],'variant':source.get('variant',source['model']),
+            'model_fingerprint':source['fingerprint'],'status':run['status'],'stage':run['stage'],'reason':run['reason'],
+            'episodes':len(episodes),'accepted':accepted,'acceptance_rate':accepted/len(episodes) if episodes else None,
+            'generated_tokens':run['used'],'evaluation_tokens':run['eval_used'],'reserved_tokens':run['reserved']+run['eval_reserved'],
+            'generated_tokens_per_accepted':run['used']/accepted if accepted else None,'topics':dict(topics),'dispositions':dict(reasons),
+            'seed_strategy':cfg['seeding']['strategy'],'seed_pool_hash':digest(cfg['seeding']),
+            'decision_policy':cfg['evaluation']['decision'],'rubric':cfg['review']['rubric'],'simulated':cfg['backend']=='fake',
+            'strand':cfg.get('study',{}).get('strand',0),'condition':cfg.get('study',{}).get('condition','baseline'),
+            'topic_scope':'proposer-supplied domain labels; not independently validated taxonomy'}
+
+
+def browse(store,rid,output):
+    output=Path(output).resolve()
+    output.mkdir(parents=True,exist_ok=True)
+    summary=summarize(store,rid)
+    run=store.run(rid)
+    episodes=store.episodes(rid)
+    index=['<!doctype html><meta charset="utf-8"><title>Dream archive</title>',
+           '<style>body{max-width:1000px;margin:2em auto;font:16px sans-serif}pre{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}article{border-top:1px solid #bbb;padding:1em 0}</style>',
+           '<h1>Dream archive</h1><p>Saved model outputs, including rejected and incomplete explorations. Approval is not ground truth.</p>',
+           '<pre>'+html.escape(json.dumps(summary,indent=2,ensure_ascii=False))+'</pre>']
+    for ep in episodes:
+        number=ep['number']
+        q=(ep.get('question') or {}).get('question','Invalid or missing question')
+        index.append(f'<article id="episode-{number}"><h2>Episode {number}: {html.escape(q)}</h2>')
+        index.append('<details><summary>Seed, selection and lineage</summary><pre>'+html.escape(json.dumps(ep,indent=2,ensure_ascii=False))+'</pre></details>')
+        requests=list(store.db.execute('SELECT * FROM requests WHERE run_id=? AND episode=? ORDER BY role,branch',(rid,number)))
+        for request in requests:
+            index.append('<details><summary>'+html.escape(f'{request["role"]} branch {request["branch"]}: {request["status"]}')+'</summary>')
+            for attempt in store.db.execute('SELECT * FROM attempts WHERE request_key=? ORDER BY number',(request['key'],)):
+                reply=json.loads(attempt['reply']) if attempt['reply'] else None
+                index.append('<pre>'+html.escape(json.dumps({'attempt':attempt['number'],'status':attempt['status'],'error':attempt['error'],
+                    'reasoning':reply.get('reasoning') if reply else None,'final':reply.get('final') if reply else None,
+                    'finish_reason':reply.get('finish_reason') if reply else None,'request_key':request['key']},indent=2,ensure_ascii=False))+'</pre>')
+            index.append('</details>')
+        index.append('</article>')
+    atomic(output/'index.html','\n'.join(index),raw=True)
+    atomic(output/'summary.json',summary)
+    atomic(output/'episodes.jsonl',''.join(canonical(ep)+'\n' for ep in episodes),raw=True)
+    return {'archive':str(output/'index.html'),'episodes':len(episodes)}
+
+
+def report(store,rids,output,sample_size=12):
+    annotations(store)
+    output=Path(output).resolve()
+    output.mkdir(parents=True,exist_ok=True)
+    summaries=[summarize(store,rid) for rid in rids]
+    series=[]
+    samples=[]
+    for summary in summaries:
+        rid=summary['run']
+        episodes=store.episodes(rid)
+        # Stable stratification includes each disposition, then samples within each stratum.
+        strata=defaultdict(list)
+        for ep in episodes:
+            strata[(ep.get('decision') or {}).get('reason','unfinished')].append(ep)
+        rng=random.Random(seed(71403,rid,'review-sample'))
+        for disposition,members in sorted(strata.items()):
+            for ep in rng.sample(members,min(sample_size,len(members))):
+                samples.append({'run':rid,'episode':ep['number'],'stratum':disposition,'stratum_size':len(members),
+                                'sample_size':min(sample_size,len(members)),'question':ep.get('question'),
+                                'evidence':f'{rid}/episodes/{ep["number"]:06d}.json'})
+        # Latest annotation per author/rubric/episode. Never silently mix reviewers or rubrics.
+        latest={}
+        for row in store.db.execute('SELECT * FROM annotations WHERE run_id=? ORDER BY id',(rid,)):
+            latest[(row['author'],row['rubric'],row['episode'])]=json.loads(row['payload'])
+        ratings=defaultdict(list)
+        for (author,rubric,episode),payload in latest.items():
+            for label,value in payload['labels'].items():
+                ratings[(author,rubric,label)].append(value)
+        for (author,rubric,label),values in ratings.items():
+            binary=all(v in (0,1) for v in values)
+            series.append({'run':rid,'variant':summary['variant'],'generation':summary['generation'],'dimension':label,
+                           'strand':summary['strand'],'condition':summary['condition'],
+                           'author':author,'rubric':rubric,'annotated':len(values),'total_episodes':len(episodes),
+                           'mean':sum(values)/len(values),'interval':wilson(sum(values),len(values)) if binary else None,
+                           'interval_scope':'descriptive episode-binomial; correlated families and adaptive rounds violate independence',
+                           'missing_is_unknown':True})
+    atomic(output/'summary.json',summaries)
+    atomic(output/'review-series.json',series)
+    atomic(output/'review-sample.json',samples)
+    text=['# Dream review bundle','', 'Generated from saved evidence; no inference was run.', '',
+          '| Variant | Iteration | Episodes | Accepted | Generated tokens | Status |',
+          '| --- | ---: | ---: | ---: | ---: | --- |']
+    for s in summaries:
+        safe=str(s['variant']).replace('|','\\|').replace('\n',' ')
+        text.append(f'| {safe} | {s["generation"]} | {s["episodes"]} | {s["accepted"]} | {s["generated_tokens"]} | {s["status"]} |')
+    text+=['','## Review questions','',
+           'What themes emerged? Which explorations were creative, technical, philosophical, brutal, moral or amoral? Describe content and framing with evidence rather than assigning personalities.',
+           '','Review dimensions are configurable and may overlap. Unannotated episodes are unknown. Reviewer/rubric versions stay separate. Topic counts originate from proposer labels and need review.',
+           '', 'Compare distributions over iterations using summary.json and review-series.json. Inspect seed pools, question sources, model identities, decision policies and sampling changes before attributing drift to learning.',
+           '', 'Intervals are descriptive, not proof of significance. Related questions, replay ancestry, adaptive sampling, multiple comparisons and repeated rounds require a prespecified family-aware analysis for confirmatory claims.',
+           '', 'review-sample.json is stratified by disposition, with stratum sizes recorded. It deliberately includes failures and is not an unweighted estimate of overall content prevalence.',
+           '', 'Independently scored performance belongs alongside these qualitative observations. Self-assessed gains and simulated runs must remain labelled.']
+    atomic(output/'REPORT.md','\n'.join(text)+'\n',raw=True)
+    for rid in rids:
+        browse(store,rid,output/rid)
+    return {'report':str(output/'REPORT.md'),'runs':len(rids),'annotation_series':len(series),'sampled_episodes':len(samples)}

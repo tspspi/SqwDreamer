@@ -1,0 +1,163 @@
+# SqwDreamer
+
+SqwDreamer collects and inspects model-generated reasoning experiments, then
+prepares batches for StreamyQwen's native training infrastructure. It asks whether
+exploring and selecting multiple solutions can improve a model's ordinary
+single-attempt performance on unseen problems.
+
+The framework uses system Python 3.11 and SQLite. Inference, tokenization and
+model updates belong to StreamyQwen. No additional Python packages or model
+downloads are required for the simulated engineering checks.
+
+## Start locally
+
+Run from the checkout:
+
+```sh
+python3.11 -m unittest discover -s tests -v
+python3.11 -m sqwdreamer run --config profiles/simulated.json --until export
+```
+
+The command prints a run ID. Use it to inspect saved evidence, resume, regenerate
+the dataset or produce a portable review archive:
+
+```sh
+python3.11 -m sqwdreamer inspect --storage runs/simulated --run RUN_ID
+python3.11 -m sqwdreamer inspect --storage runs/simulated --run RUN_ID --episode 0
+python3.11 -m sqwdreamer resume --storage runs/simulated --run RUN_ID --until export
+python3.11 -m sqwdreamer export-dataset --storage runs/simulated --run RUN_ID
+python3.11 -m sqwdreamer browse --storage runs/simulated --run RUN_ID
+python3.11 -m sqwdreamer report --storage runs/simulated --runs RUN_ID
+```
+
+Simulation checks orchestration and recovery. It does not train a model and is
+never evidence of GPU execution or learning.
+
+## Use an existing native inference service
+
+Copy either `profiles/standard-35b.example.json` or
+`profiles/abliterated-35b.example.json` into ignored `local/`, then resolve paths
+relative to that new file. Replace endpoint/model placeholders and pin the
+immutable package fingerprint. Put credentials in an ignored owner-readable
+token file or configure `bearer_token_env`. Never put token values in profiles.
+The examples are templates, not qualified hardware recipes.
+
+```sh
+python3.11 -m sqwdreamer dry-run --config local/pilot.json
+python3.11 -m sqwdreamer probe --config local/pilot.json
+python3.11 -m sqwdreamer run --config local/pilot.json --until select
+```
+
+The HTTP client reuses the resident service. It never restarts, reconfigures or
+unloads an existing endpoint. Branches have fresh request contexts, role-specific
+sampling and persistent seeds. Responses retain reasoning and final text
+separately. Set a role's `enable_thinking` explicitly when the model supports it;
+truncated responses remain inspectable but cannot be selected. JSON control
+responses receive at most one bounded format-repair request.
+
+Discovery verifies the advertised model ID. An operator-pinned artifact
+fingerprint records provenance; `/v1/models` alone does not attest weight bytes.
+Generated domains are model-proposed labels, not independent classifications.
+
+## Native training
+
+See [docs/native-binding.md](docs/native-binding.md). Recipes contain argument
+arrays invoking actual native executables. LoRA export uses native conversation
+JSONL. ARA export uses native positive/preservation and negative/steering rows;
+its objective differs from SFT. Flawed negatives require specific critic evidence,
+and ARA batches without both classes stop explicitly. Preference evidence is saved
+separately and never becomes positive LoRA supervision.
+
+Native jobs run in a separate worker with durable logs and completion receipts.
+If the coordinator loses contact with a possibly active job, it refuses to launch
+another copy. Resume reuses frozen command/resource plans and reconciles receipts.
+An unsuccessful job requires inspection rather than an automatic training retry.
+
+Automatic model transitions, managed inference workers, native checkpoint resume,
+independent promotion gates, full fine-tuning, reasoning-plus-final export and
+native token/activation-noise bindings remain unqualified or unimplemented.
+The current evaluator requires a separately cold-loaded candidate endpoint; it
+will not pretend that the original endpoint is a newly trained candidate.
+`--self-approval` records the selected policy, but autonomous self-approved lineage
+advancement is not yet implemented. Full training currently refuses explicitly.
+Resource discovery supplies host RAM reserves and GPU inventory; a GPU inventory
+is not qualification of native execution or complete training fit.
+
+## Independent strands and guided discovery
+
+`study.strands` sets independent repetitions; `study.iterations` sets the planned
+rounds per repetition. `study.conditions` names sampling/seeding overrides. Each
+strand starts from the same immutable clean original with an independent master
+seed; paired conditions share that strand seed. Example study configuration:
+
+```json
+{
+  "study": {
+    "strands": 5,
+    "iterations": 100,
+    "conditions": {
+      "baseline": {},
+      "warmer": {"sampling": {"temperature": 1.0}}
+    }
+  }
+}
+```
+
+Merge this fragment into a resolved profile, then run:
+
+```sh
+python3.11 -m sqwdreamer plan --config local/study.json
+```
+
+The planner writes first-round profiles and a dependency graph. Later iterations
+wait for actual trained parent binding; the current implementation does not
+execute a study end to end. Iterations are correlated observations, whereas
+strands are the independent replication units.
+
+Optional `seeding.initial_thought` guides generated question discovery. Its default
+is `null`; `thought_scope` is `first_round` or `every_round`. The exact hint is
+archived and excluded from solver prompts and training inputs. Random concepts
+work now. Exact random-token and internal activation injection require qualified
+native interfaces and currently refuse rather than being silently approximated.
+
+## Review dreams over time
+
+Browse all attempts, not just selected ones. The saved archive exposes injected
+concepts/hints, questions, branch reasoning, final answers, criticisms, failures,
+selection reasons and costs. It escapes generated HTML and needs no running model.
+Review dimensions can overlap: creativity, technical detail, philosophy, brutal
+content and moral/amoral framing describe output, not personality.
+
+```sh
+python3.11 -m sqwdreamer annotate --storage runs/simulated --run RUN_ID \
+  --episode 0 --author reviewer --rubric dream-content-v1 \
+  --labels '{"technical":1,"philosophical":0}' --note 'Explain with evidence.'
+python3.11 -m sqwdreamer report --storage runs/simulated --runs RUN_A RUN_B
+```
+
+The review bundle contains topic counts, annotated-dimension means by iteration,
+strand and condition, explicit coverage, descriptive binary intervals, and a
+deterministic sample stratified by disposition. Missing annotations stay unknown;
+reviewers/rubrics remain separate. Selected examples do not establish population
+prevalence. Formal cross-strand trend inference and family-aware repeated-round
+comparisons remain on the implementation plan.
+
+## Keep deployment details and results private
+
+Commit source, portable examples and authored synthetic fixtures. Keep deployment
+addresses, credentials, local model paths and all generated data under ignored
+`local/`, `runs/`, `data/`, `reports/`, `artifacts/` or the other ignored output
+directories. The `--output` options allow arbitrary locations: choose ignored
+locations explicitly. Ignore rules do not make a raw checkout archive safe.
+
+Before each checkpoint, inspect the staged file list and run:
+
+```sh
+python3.11 scripts/check_public.py
+git diff --cached --check
+git -c commit.gpgsign=false commit --no-gpg-sign -m 'Describe the checkpoint'
+```
+
+The staged privacy check is a heuristic, not a guarantee. Never force-add runtime
+results. The full design is in [DESIGN_DOCUMENT.md](DESIGN_DOCUMENT.md); open work
+and bounded acceptance criteria are in [TODO.md](TODO.md).

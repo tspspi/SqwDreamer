@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "experiment": "simulated-engineering-check",
+  "backend": "fake",
+  "storage": "../runs/simulated",
+  "episodes": 8,
+  "models": {
+    "fixture": {
+      "model": "synthetic-arithmetic-fixture",
+      "variant": "simulated",
+      "fingerprint": "synthetic-fixture-v1"
+    }
+  },
+  "training": {"min_examples": 4}
+}

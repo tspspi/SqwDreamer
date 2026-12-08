@@ -34,8 +34,8 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 - [ ] Write a source-cited native binding note with actual inference, LoRA, ARA and full-training interfaces and supported file contracts.
 - [ ] Resolve actual standard-35B and abliterated-35B packages, tokenizer/templates, fingerprints and allowed storage/hosts.
 - [ ] Add portable profiles for both variants with separately resolved local paths and no embedded credentials.
-- [ ] Implement strict configuration validation, explicit defaults and immutable resolved-config manifests.
-- [ ] Separate model definitions, role assignments, execution pools, objectives and native mode recipes.
+- [x] Implement strict configuration validation, explicit defaults and immutable resolved-config manifests.
+- [x] Separate model definitions, role assignments, execution pools, objectives and native mode recipes.
 - [ ] Probe reasoning/final separation, finish reasons, token accounting, sampling/RNG controls and effective model identity.
 - [ ] Qualify streaming reassembly and preserve interrupted/malformed raw evidence if streaming is used.
 - [ ] Produce capabilities.json per native build/model/device/mode/objective, distinguishing unsupported, untested, planned, simulated and measured results.
@@ -66,7 +66,8 @@ ambiguous training liveness halts dependent work rather than launching a duplica
 ## 3. Randomness and bounded collection
 
 - [ ] Implement stable master/per-purpose/per-episode/per-role/per-branch/per-attempt seed derivation and persistence before dispatch.
-- [ ] Implement versioned random-concept lists and sampling, recording exact chosen terms and injected spans.
+- [x] Implement versioned random-concept lists and sampling, recording exact chosen terms and injected spans.
+- [x] Qualify optional initial-thought discovery hints, disabled by default, with first-round/every-round scope, exact provenance and exclusion from solver/training inputs.
 - [ ] Implement random ordinary-token sampling through StreamyQwen tokenizer interfaces; exclude control/special/chat/tool tokens.
 - [ ] Verify exact inserted IDs when supported; provide separately labelled text-roundtrip seeding with both ID sequences when needed.
 - [ ] Implement generated/supplied/mixed question sources with explicit source provenance and eligibility.
@@ -85,7 +86,7 @@ branch, including failure evidence; worker order does not change allocated seeds
 
 - [ ] Add CLI run/episode inspection and filters by variant, round, domain, seed source, role, disposition, disagreement and cost.
 - [ ] Add full-text search of saved questions, reasoning, answers and critiques using available SQLite support or a documented fallback.
-- [ ] Generate an inert portable HTML/Markdown archive and machine-readable JSON/JSONL exports without live inference.
+- [x] Generate an inert portable HTML/Markdown archive and machine-readable JSON/JSONL exports without live inference.
 - [ ] Show seed payload/token IDs, all reasoning/final channels, review evidence, exclusions, training membership and artifact links.
 - [ ] Add run indexes with denominators, unfinished work, costs, model identities and artifact-integrity status.
 - [ ] Expose lineage links between seeds, earlier families, consolidation, datasets, model parents and decisions.
@@ -158,13 +159,16 @@ receipts; an unavailable mode fails explicitly without substitution.
 - [ ] Qualify zero-noise parity, request-isolated RNG/resume, perturbation-aware caches and supported CPU/GPU paths; compare noisy discovery/solving against clean controls without modifying models in Dreamer.
 - [ ] Compare random concepts versus random tokens, training objectives and native modes one factor at a time.
 - [ ] Repeat promising results across master seeds; separate within-run intervals from training-seed variation.
+- [ ] Configure independent strand count, iterations per strand and randomness conditions; initialize each strand from clean M0 with separate optimizer, adapter and replay lineage.
+- [ ] Plan paired conditions with common strand seeds and independent seeds across strands; prevent later-round work until its actual parent is bound.
+- [ ] Compare topic/content trajectories across strands and iterations using explicit review rubrics, coverage and strand-level uncertainty rather than treating iterations as independent trials.
 - [ ] Explore adaptive question discovery around recurring failures while retaining broad stochastic exploration.
 
 ## 9. Recovery, correctness and resource acceptance
 
 - [ ] Test malformed JSON/Unicode/streams, disabled or missing reasoning, literal delimiters, unsupported masks and negative leakage into SFT.
 - [ ] Test rational equivalence, units, ties, duplicate branches, unanimous wrong answers, invalid paraphrases and reviewer order.
-- [ ] Test seed stability under reordered workers, deterministic evidence replay and byte-identical frozen dataset regeneration.
+- [x] Test seed stability under reordered workers, deterministic evidence replay and byte-identical frozen dataset regeneration.
 - [ ] Test split/ancestry exclusion, replay caps and model/binding changes invalidating cached artifacts.
 - [ ] Inject crashes during requests, after export, during training, after checkpoint write and after decision before archive publication.
 - [ ] Test unknown liveness, stale leases, budget reconciliation, idempotent committed results and stale concurrent promotion rejection.

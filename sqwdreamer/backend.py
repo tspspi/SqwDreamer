@@ -1,0 +1,104 @@
+import json
+import re
+import time
+import urllib.request
+import urllib.error
+from .config import token
+from .util import strict_json
+
+MAX_RESPONSE = 16 * 1024 * 1024
+
+
+class HTTPBackend:
+    def __init__(self, model, timeout=600):
+        self.model, self.timeout = model, timeout
+
+    def http(self, path, body=None):
+        headers = {"Content-Type": "application/json"}
+        secret = token(self.model)
+        if secret:
+            headers["Authorization"] = "Bearer " + secret
+        url = self.model["url"].rstrip('/') + path
+        data = json.dumps(body, allow_nan=False).encode() if body is not None else None
+        request = urllib.request.Request(url, data=data, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                raw = response.read(MAX_RESPONSE + 1)
+                if len(raw) > MAX_RESPONSE:
+                    raise ValueError("native response exceeds bounded transport limit")
+                return strict_json(raw.decode('utf-8'))
+        except urllib.error.HTTPError as error:
+            # Do not expose credentials or unrestricted native error bodies in CLI output.
+            raise RuntimeError(f"native HTTP status {error.code}") from None
+
+    def probe(self):
+        result = self.http('/v1/models')
+        if not any(item.get('id') == self.model['model'] for item in result.get('data', [])):
+            raise ValueError("configured model is not advertised by resident worker")
+        return {"backend": "http", "discovery": result, "expected_fingerprint": self.model['fingerprint'],
+                "identity_limit": "operator-pinned artifact fingerprint; discovery alone does not attest weight bytes"}
+
+    def generate(self, role, content, settings, request_seed):
+        body = {"model": self.model['model'], "messages": [{"role": "system", "content": settings['instruction']},
+                {"role": "user", "content": content}], "stream": False, "max_tokens": settings['max_tokens'],
+                "temperature": settings['temperature'], "top_p": settings['top_p'], "seed": request_seed}
+        if 'enable_thinking' in settings:
+            body['enable_thinking']=settings['enable_thinking']
+        start = time.monotonic()
+        raw = self.http('/v1/chat/completions', body)
+        if raw.get('model') != self.model['model']:
+            raise ValueError("native response model identity mismatch")
+        choices = raw.get('choices')
+        if not isinstance(choices, list) or len(choices) != 1:
+            raise ValueError("expected exactly one native completion")
+        choice = choices[0]
+        message = choice.get('message', {})
+        final = message.get('content')
+        if not isinstance(final, str):
+            raise ValueError("missing final response channel")
+        reasoning = message.get('reasoning_content', message.get('reasoning'))
+        if reasoning is not None and not isinstance(reasoning, str):
+            raise ValueError("invalid reasoning channel")
+        count = raw.get('usage', {}).get('completion_tokens')
+        if count is not None and (type(count) is not int or count < 0):
+            raise ValueError("invalid native token accounting")
+        return {"final": final, "reasoning": reasoning, "reasoning_status": "disabled" if settings.get('enable_thinking') is False else ('exposed' if reasoning is not None else 'not_reported'),
+                "finish_reason": choice.get('finish_reason'), "generated_tokens": count,
+                "input_tokens": raw.get('usage', {}).get('prompt_tokens'), "raw": raw,
+                "seconds": time.monotonic()-start, "simulated": False}
+
+
+class FakeBackend:
+    """Deterministic engineering fixture; never evidence of model learning."""
+    def __init__(self, model, timeout=600):
+        self.model = model
+
+    def probe(self):
+        return {"backend": "fake", "simulated": True, "model": self.model['model']}
+
+    def generate(self, role, content, settings, request_seed):
+        if role == 'proposer':
+            a, b = request_seed % 97 + 1, (request_seed // 97) % 97 + 1
+            value = {"question": f"What is {a} + {b}? Give the exact integer.", "domain": "arithmetic", "answer_kind": "integer", "abstain": False}
+        else:
+            text = json.loads(content) if content.startswith('{') else {"question": content}
+            q = text.get('question', content)
+            numbers = re.search(r'(\d+) \+ (\d+)', q)
+            answer = str(sum(map(int,numbers.groups()))) if numbers else "0"
+            if role in ('solver', 'blind_solver', 'consolidator'):
+                value = {"answer":answer,"derivation":f"Adding the two stated integers gives {answer}. Synthetic fixture derivation {request_seed}."}
+            elif role == 'reformulator':
+                value = {"question":q,"preserved":True,"mapping":"unchanged quantities and operation"}
+            elif role == 'reviewer':
+                value = {"verdict":"pass","objection":"","severity":"none"}
+            else:
+                value = {"verdict":"pass","objection":"","severity":"none"}
+        final = json.dumps(value)
+        return {"final":final,"reasoning":"Synthetic fixture trace.","reasoning_status":"exposed",
+                "finish_reason":"stop","generated_tokens":min(settings['max_tokens'],max(1,len(final)//4)),
+                "input_tokens":len(content)//4,"raw":{"fixture":value},"seconds":0,"simulated":True}
+
+
+def backend(cfg, role):
+    model = cfg['models'][cfg['roles'][role]['model']]
+    return (FakeBackend if cfg['backend'] == 'fake' else HTTPBackend)(model,cfg['limits']['timeout_seconds'])

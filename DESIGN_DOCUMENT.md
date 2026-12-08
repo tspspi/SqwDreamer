@@ -179,6 +179,15 @@ Disagreement may signal ambiguity; agreement may reflect shared error. Adaptive
 discovery around recurring failures is a later separately measured policy, with
 continued broad random exploration.
 
+Optional `seeding.initial_thought` supplies an explicit discovery hint, disabled
+by default (`null`). It is quoted seed material for the proposer, not an injected
+native hidden activation or a claim about internal cognition. `thought_scope`
+selects `first_round` (default: generation zero of every independent strand) or
+`every_round`. Record its exact bytes alongside random seeds and include it in
+configuration/condition identity. Solvers, critics and training examples receive
+only the self-contained resulting question, without the discovery hint. Compare
+guided and unguided strands explicitly; supplied questions do not use this option.
+
 ## 6. Exploration, selection and training records
 
 Start with four independent-context solutions from the pinned explorer. Store
@@ -470,6 +479,40 @@ exact questions accepted by D. Match training tokens/settings and report residua
 differences and generation costs; do not fill weak arms with duplicates. Separate
 compression, replay, model variant, training mode and seed-strategy effects before
 attributing gains.
+
+### Independent strands and content drift
+
+A strand is an independent repeated sequence of bounded rounds. Configure the
+number of strands, iterations per strand, and named randomness conditions. Each
+strand begins from the same immutable original for its model variant, with fresh
+adapter/checkpoint lineage, optimizer state and replay pool. Later rounds continue
+only that strand's explicitly selected parent. Starting a new strand never means
+editing or overwriting the clean model. Resident workers may be reused only when
+their verified effective model and caches match the new clean reference.
+
+Derive independent master seeds for strands. For intentionally paired randomness
+conditions or model variants, retain a recorded common strand seed; model outputs
+need not be identical. Distinguish stochastic sampling within a batch from a
+condition that changes injection site, noise amplitude or seed strategy. Unsupported
+native noise conditions must be reported before scheduling inference.
+
+Review configurable, overlapping dimensions such as creative, technical,
+philosophical, brutal, moral and amoral content, alongside domain/topic counts.
+Store review author, rubric/version, explicit scores, sampling frame and evidence
+links. These describe generated content and framing, not model personality.
+Missing annotations are unknown, not negative labels. Preserve reviewer/rubric
+separation and record calibration or blinded review procedures when used.
+
+Measure distributions by variant, condition, strand and iteration. Report raw
+counts, annotation coverage, acceptance and rejection strata, effect sizes and
+uncertainty. A stratified interesting-example sample is not an unweighted estimate
+of corpus prevalence. Use strands as the independent replication unit for learning
+trajectories and preserve related families within a strand. Iterations from one
+adaptive lineage are correlated. For confirmatory trend comparisons, predeclare
+endpoints, align iteration checkpoints, resample whole strand trajectories (paired
+where designed), and account for multiple topics/checkpoints. Report seed-pool,
+sampling, source and rubric changes as potential explanations of content drift.
+Hundreds of iterations are a configurable ceiling, not a promised feasible budget.
 
 ## 13. Proposed operator interface and layout
 

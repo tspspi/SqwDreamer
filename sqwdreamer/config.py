@@ -1,0 +1,163 @@
+import copy
+import os
+import math
+from pathlib import Path
+from .util import digest, strict_json, file_hash
+
+ROLES = ("proposer", "solver", "critic", "reformulator", "blind_solver", "reviewer", "consolidator")
+DEFAULTS = {
+    "schema": 1, "experiment": "pilot", "master_seed": 71403, "backend": "http",
+    "storage": "runs", "episodes": 128, "branches": 4, "generations": 1, "generation": 0,
+    "models": {}, "roles": {},
+    "seeding": {"strategy": "concepts", "concepts": ["ratios", "invariants", "geometry", "counting", "logic", "symmetry"], "min_terms": 2, "max_terms": 4, "questions_file": None,
+                "initial_thought": None, "thought_scope": "first_round"},
+    "sampling": {"temperature": 0.8, "top_p": 0.95},
+    "limits": {"generated_tokens": 1000000, "evaluation_tokens": 300000, "wall_seconds": 86400,
+               "disk_bytes": 20000000000, "timeout_seconds": 600, "max_attempts": 2},
+    "selection": {"support": 3, "policy": "v1", "control_repairs": 1},
+    "training": {"mode": "lora", "target": "final_with_derivation", "min_examples": 16,
+                 "max_supervised_tokens": 32768, "recipe": {}},
+    "evaluation": {"suite": None, "quarantine": None, "decision": "report_only", "max_tokens": 1024,
+                   "approval_threshold": 0.8, "minimum_gain": 0.01, "bootstrap_draws": 10000},
+    "execution": {"backend": "auto", "reserve_mib": 2048, "max_memory_mib": None},
+    "review": {"rubric": "dream-content-v1", "dimensions": ["creative", "technical", "philosophical", "brutal", "moral", "amoral"]},
+    "study": {"strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}}},
+}
+MODEL_KEYS = {"url", "model", "variant", "fingerprint", "bearer_token_env", "bearer_token_file", "package", "candidate_url", "candidate_model", "metadata_files"}
+RECIPE_KEYS = {"validate", "plan", "train", "resume", "receipt", "output_options", "gpu_required", "native_binary_sha256"}
+
+
+def merge(default, given, prefix=""):
+    if not isinstance(given, dict):
+        raise ValueError(prefix + " must be an object")
+    unknown = set(given) - set(default)
+    if unknown:
+        raise ValueError("unknown configuration keys: " + prefix + ", ".join(sorted(unknown)))
+    result = copy.deepcopy(default)
+    for key, value in given.items():
+        if isinstance(default[key], dict) and key not in ("models", "roles", "recipe", "conditions"):
+            result[key] = merge(default[key], value, prefix + key + ".")
+        else:
+            result[key] = value
+    return result
+
+
+def load(path):
+    path = Path(path).resolve()
+    cfg = merge(DEFAULTS, strict_json(path.read_text()))
+    cfg["storage"] = str((path.parent / cfg["storage"]).resolve())
+    for field in ("episodes", "branches", "generations"):
+        if type(cfg[field]) is not int or cfg[field] < 1:
+            raise ValueError(field + " must be a positive integer")
+    if cfg["schema"] != 1 or cfg["backend"] not in ("http", "fake"):
+        raise ValueError("unsupported schema or backend")
+    if cfg["branches"] != 4 or not 1 <= cfg["selection"]["support"] <= 4:
+        raise ValueError("v1 uses four branches and support in 1..4")
+    if cfg["selection"]["policy"] != "v1" or cfg["selection"]["control_repairs"] not in (0, 1):
+        raise ValueError("unsupported selection policy or repair count")
+    if cfg["training"]["mode"] not in ("lora", "ara", "full"):
+        raise ValueError("unknown native training mode")
+    if cfg["training"]["target"] not in ("final_with_derivation", "answer_only", "reasoning_plus_final"):
+        raise ValueError("unknown training target")
+    if cfg["evaluation"]["decision"] not in ("report_only", "self_approval"):
+        raise ValueError("independent automatic promotion is not yet qualified; use report_only or self_approval")
+    for name, value in cfg["limits"].items():
+        if type(value) is not int or value < 1:
+            raise ValueError("limits." + name + " must be a positive integer")
+    for key in ('temperature','top_p'):
+        value=cfg['sampling'][key]
+        if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value<0 or (key=='top_p' and not 0<value<=1):
+            raise ValueError('invalid sampling.'+key)
+    if not 0<=cfg['evaluation']['approval_threshold']<=1 or type(cfg['evaluation']['bootstrap_draws']) is not int or cfg['evaluation']['bootstrap_draws']<100:
+        raise ValueError('invalid evaluation threshold/bootstrap settings')
+    for name in ("min_examples", "max_supervised_tokens"):
+        if type(cfg["training"][name]) is not int or cfg["training"][name] < 1:
+            raise ValueError("training." + name + " must be positive")
+    recipe = cfg["training"]["recipe"]
+    if not isinstance(recipe, dict) or set(recipe) - RECIPE_KEYS:
+        raise ValueError("unknown native recipe keys")
+    for name in ("validate", "plan", "train", "resume"):
+        if name in recipe and (not isinstance(recipe[name], list) or not recipe[name] or
+                               not all(isinstance(v, str) for v in recipe[name])):
+            raise ValueError("native commands must be nonempty argument arrays")
+    if cfg["execution"]["backend"] not in ("auto", "cpu", "gpu"):
+        raise ValueError("execution.backend must be auto, cpu or gpu")
+    if set(cfg["roles"]) - set(ROLES):
+        raise ValueError("unknown model role")
+    for name, model in cfg["models"].items():
+        if not isinstance(model, dict) or set(model) - MODEL_KEYS:
+            raise ValueError("unknown model profile keys: " + name)
+        if not model.get("model") or not model.get("fingerprint"):
+            raise ValueError("model name and immutable fingerprint required: " + name)
+        if cfg["backend"] == "http" and not model.get("url", "").startswith(("http://", "https://")):
+            raise ValueError("HTTP model requires an absolute endpoint URL")
+        for key in ("bearer_token_file", "package"):
+            if model.get(key):
+                model[key] = str((path.parent / model[key]).resolve())
+        if model.get('metadata_files'):
+            model['metadata_files']=[str((path.parent/p).resolve()) for p in model['metadata_files']]
+    if not cfg["models"]:
+        raise ValueError("at least one model profile required")
+    first = next(iter(cfg["models"]))
+    for role in ROLES:
+        role_cfg = cfg["roles"].setdefault(role, {})
+        if not isinstance(role_cfg, dict) or set(role_cfg) - {"model", "max_tokens", "temperature", "enable_thinking"}:
+            raise ValueError("unknown role options: " + role)
+        role_cfg.setdefault("model", first)
+        role_cfg.setdefault("max_tokens", 1024 if role in ("solver", "blind_solver") else 384)
+        if role_cfg["model"] not in cfg["models"] or type(role_cfg["max_tokens"]) is not int or role_cfg["max_tokens"] < 1:
+            raise ValueError("invalid role model/token limit: " + role)
+        if 'enable_thinking' in role_cfg and type(role_cfg['enable_thinking']) is not bool:
+            raise ValueError('enable_thinking must be boolean')
+    strategy = cfg["seeding"]["strategy"]
+    thought=cfg['seeding']['initial_thought']
+    if thought is not None and (not isinstance(thought,str) or not thought.strip() or len(thought)>8192):
+        raise ValueError('initial_thought must be null or a nonempty bounded string')
+    if cfg['seeding']['thought_scope'] not in ('first_round','every_round'):
+        raise ValueError('unknown thought_scope')
+    if thought is not None and strategy=='supplied':
+        raise ValueError('initial_thought applies to generated question discovery, not supplied questions')
+    if strategy not in ("concepts", "random_tokens_text", "supplied"):
+        raise ValueError("strategy unavailable: " + strategy + "; exact token/activation hooks require native qualification")
+    if strategy == "concepts":
+        terms = cfg["seeding"]["concepts"]
+        lo, hi = cfg["seeding"]["min_terms"], cfg["seeding"]["max_terms"]
+        if not isinstance(terms, list) or not all(isinstance(t, str) and t for t in terms) or not 1 <= lo <= hi <= len(set(terms)):
+            raise ValueError("invalid concept pool or sample size")
+    if strategy == "random_tokens_text":
+        raise ValueError("random-token seeding requires a qualified native tokenizer binding; concept seeding is available")
+    if strategy == "supplied":
+        if not cfg["seeding"]["questions_file"]:
+            raise ValueError("supplied questions require questions_file")
+        cfg["seeding"]["questions_file"] = str((path.parent / cfg["seeding"]["questions_file"]).resolve())
+    if type(cfg['generation']) is not int or cfg['generation'] < 0:
+        raise ValueError("generation must be a nonnegative integer")
+    for field in ('strands','iterations'):
+        if type(cfg['study'][field]) is not int or cfg['study'][field]<1:
+            raise ValueError('study.'+field+' must be positive')
+    for key in ("suite", "quarantine"):
+        if cfg["evaluation"][key]:
+            cfg["evaluation"][key] = str((path.parent / cfg["evaluation"][key]).resolve())
+    inputs=[p for p in (cfg['evaluation']['suite'],cfg['evaluation']['quarantine'],cfg['seeding']['questions_file']) if p]
+    cfg['_input_hashes']={p:file_hash(p) for p in inputs}
+    return cfg
+
+
+def verify_inputs(cfg):
+    if any(file_hash(path)!=expected for path,expected in cfg.get('_input_hashes',{}).items()):
+        raise ValueError('pinned input file changed; create a new run')
+
+
+def identity(cfg):
+    return digest(cfg)
+
+
+def token(model):
+    if model.get("bearer_token_env"):
+        value = os.environ.get(model["bearer_token_env"])
+        if not value:
+            raise ValueError("missing credential environment variable")
+        return value
+    if model.get("bearer_token_file"):
+        return Path(model["bearer_token_file"]).read_text().strip()
+    return None

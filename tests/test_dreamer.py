@@ -1,0 +1,272 @@
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from sqwdreamer.config import load, verify_inputs
+from sqwdreamer.util import atomic, canonical, digest, seed, strict_json, file_hash
+from sqwdreamer.store import Store
+from sqwdreamer.engine import Engine, Halt
+from sqwdreamer.backend import FakeBackend, HTTPBackend
+from sqwdreamer.selection import normalize, decide
+from sqwdreamer.evaluation import paired, selector_diagnostics
+from sqwdreamer import reporting
+
+
+class Workspace(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+        self.path=self.root/'profile.json'
+        self.base={'backend':'fake','storage':'runs','episodes':4,'models':{'fixture':{'model':'fixture','fingerprint':'fixture-v1'}},'training':{'min_examples':1}}
+
+    def config(self,changes=None):
+        value=dict(self.base)
+        value.update(changes or {})
+        self.path.write_text(json.dumps(value))
+        return load(self.path)
+
+    def engine(self,changes=None):
+        cfg=self.config(changes)
+        store=Store(cfg['storage'])
+        self.addCleanup(store.close)
+        return Engine(store,store.create(cfg))
+
+
+class ConfigTests(Workspace):
+    def test_strands_clean_start_and_independent_seeds(self):
+        from sqwdreamer.study import plan
+        cfg=self.config({'study':{'strands':3,'iterations':4,'conditions':{'baseline':{},'warmer':{'sampling':{'temperature':1.0}}}}})
+        value=plan(cfg,self.root/'plan')
+        self.assertEqual(len(value['jobs']),24)
+        first=[r for r in value['jobs'] if r['generation']==0]
+        self.assertEqual(len(first),6)
+        self.assertTrue(all(r['parent']=='immutable_original' and r['parent_job'] is None for r in first))
+        self.assertEqual(len(set(r['master_seed'] for r in first)),3)
+        for r in value['jobs']:
+            if r['generation']:
+                self.assertEqual(r['status'],'waiting_for_parent')
+                self.assertIsNotNone(r['parent_job'])
+        for p in (self.root/'plan').glob('*.json'):
+            if p.name!='study-plan.json':load(p)
+
+    def test_initial_thought_scope_and_solver_exclusion(self):
+        engine=self.engine({'seeding':{'initial_thought':'Consider cooperation.'}})
+        evidence,question=engine.question(0)
+        self.assertEqual(evidence['initial_thought'],'Consider cooperation.')
+        engine.collect()
+        solver_prompts=[r[0] for r in engine.store.db.execute("SELECT prompt FROM requests WHERE role='solver'")]
+        self.assertTrue(all('Consider cooperation.' not in prompt for prompt in solver_prompts))
+        engine.cfg['generation']=1
+        evidence,_=engine.question(0)
+        self.assertNotIn('initial_thought',evidence)
+        engine.cfg['seeding']['thought_scope']='every_round'
+        evidence,_=engine.question(0)
+        self.assertIn('initial_thought',evidence)
+
+    def test_strict_keys_and_json(self):
+        with self.assertRaises(ValueError):self.config({'episoeds':3})
+        for text in ('{"x":1,"x":2}', '{"x":NaN}'):
+            with self.assertRaises(ValueError):strict_json(text)
+
+    def test_bad_values(self):
+        for update in ({'episodes':True},{'branches':5},{'limits':{'generated_tokens':0}},
+                       {'sampling':{'temperature':-1}},{'roles':{'unknown':{}}},
+                       {'training':{'recipe':{'train':'shell string'}}}):
+            with self.subTest(update=update),self.assertRaises(ValueError):self.config(update)
+
+    def test_input_mutation_rejected(self):
+        questions=self.root/'questions.jsonl'
+        questions.write_text('{"question":"one"}\n')
+        cfg=self.config({'evaluation':{'quarantine':str(questions)}})
+        questions.write_text('{"question":"two"}\n')
+        with self.assertRaises(ValueError):verify_inputs(cfg)
+
+    def test_seed_independent_of_order(self):
+        expected={i:seed(1,'solver',i) for i in range(20)}
+        self.assertEqual(expected,{i:seed(1,'solver',i) for i in reversed(range(20))})
+
+
+class SelectionTests(unittest.TestCase):
+    def fixtures(self):
+        q={'answer_kind':'rational'}
+        solutions=[{'finish_reason':'stop','solution':{'answer':value,'derivation':str(i)}} for i,value in enumerate(['3/4','0.75','6/8','2/3'])]
+        critics={'0':{'verdict':'fail','severity':'material','objection':'division by zero'},'1':{'verdict':'pass','severity':'none','objection':''}}
+        return q,solutions,critics
+
+    def test_fraction_and_contract(self):
+        self.assertEqual(normalize('6/8','rational'),normalize('0.75','rational'))
+        self.assertEqual(normalize('{b,a,a}','set'),('a','b'))
+        with self.assertRaises(ValueError):normalize('0.75','integer')
+        with self.assertRaises(ValueError):normalize('3 cm','rational')
+
+    def test_reviewed_winner(self):
+        q,s,c=self.fixtures()
+        result=decide(q,s,3,{'preserved':True},{'answer':'3/4'},c)
+        self.assertEqual(result['selected'],1)
+
+    def test_blind_conflict_and_duplicates(self):
+        q,s,c=self.fixtures()
+        self.assertIsNone(decide(q,s,3,{'preserved':True},{'answer':'2/3'},c)['selected'])
+        s[2]=s[0]
+        self.assertIsNone(decide(q,s,3,{'preserved':True},{'answer':'3/4'},c)['selected'])
+
+    def test_unanimous_wrong_diagnostic(self):
+        q,s,c=self.fixtures()
+        for row in s:row['solution']['answer']='1/2'
+        ep={'solutions':s,'decision':{'selected':1}}
+        result=selector_diagnostics([ep],[{'answer_kind':'rational','answer':'3/4'}])
+        self.assertEqual(result['unanimous_wrong'],1)
+        self.assertEqual(result['conditional_accuracy'],0)
+
+
+class RecoveryTests(Workspace):
+    def test_native_ambiguous_job_not_relaunched(self):
+        from sqwdreamer.native import run_job
+        engine=self.engine()
+        argv=['/not/launched/streamyqwen-train-lora']
+        key=digest([engine.rid,'train',argv])
+        with engine.store.db:
+            engine.store.db.execute('INSERT INTO jobs VALUES(?,?,?,?,?)',(key,engine.rid,'train','running','{}'))
+        with patch('sqwdreamer.native.subprocess.Popen',side_effect=AssertionError('must not launch')):
+            with self.assertRaises(Halt):run_job(engine.store,engine.rid,'train',argv,10)
+
+    def test_native_receipt_recovery(self):
+        from sqwdreamer.native import run_job
+        engine=self.engine()
+        argv=['/not/launched/streamyqwen-train-lora']
+        key=digest([engine.rid,'train',argv])
+        receipt={'key':key,'returncode':0}
+        atomic(engine.store.root/engine.rid/'jobs'/key/'receipt.json',receipt)
+        with patch('sqwdreamer.native.subprocess.Popen',side_effect=AssertionError('must not launch')):
+            self.assertEqual(run_job(engine.store,engine.rid,'train',argv,10),receipt)
+
+    def test_collection_resume_export_identical(self):
+        engine=self.engine()
+        engine.collect();manifest=engine.export()
+        first=file_hash(engine.store.root/engine.rid/'dataset.jsonl')
+        counts=engine.store.db.execute('SELECT COUNT(*) FROM attempts').fetchone()[0]
+        engine.collect();again=engine.export()
+        self.assertEqual(first,file_hash(engine.store.root/engine.rid/'dataset.jsonl'))
+        self.assertEqual(manifest,again)
+        self.assertEqual(counts,engine.store.db.execute('SELECT COUNT(*) FROM attempts').fetchone()[0])
+        self.assertEqual(manifest['rows'],4)
+
+    def test_budget_stop_before_call(self):
+        engine=self.engine({'limits':{'generated_tokens':1}})
+        with self.assertRaises(Halt):engine.collect()
+        self.assertEqual(engine.store.db.execute('SELECT COUNT(*) FROM attempts').fetchone()[0],0)
+
+    def test_ambiguous_request_charged_before_retry(self):
+        engine=self.engine()
+        with patch.object(FakeBackend,'generate',side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):engine.request(0,'solver','test')
+        run=engine.store.run(engine.rid)
+        self.assertGreater(run['reserved'],0)
+        reply=engine.request(0,'solver','test')
+        run=engine.store.run(engine.rid)
+        self.assertEqual(run['reserved'],0)
+        self.assertGreater(run['used'],reply['generated_tokens'])
+        statuses=[r[0] for r in engine.store.db.execute('SELECT status FROM attempts ORDER BY number')]
+        self.assertEqual(statuses,['unknown','done'])
+
+    def test_spooled_response_recovered_without_inference(self):
+        engine=self.engine()
+        import sqwdreamer.engine as module
+        real_atomic=module.atomic
+        def crash(path,value,**kwargs):
+            real_atomic(path,value,**kwargs)
+            if '/requests/' in str(path):raise KeyboardInterrupt
+        with patch.object(module,'atomic',side_effect=crash):
+            with self.assertRaises(KeyboardInterrupt):engine.request(0,'solver','test')
+        with patch.object(FakeBackend,'generate',side_effect=AssertionError('must not dispatch')):
+            reply=engine.request(0,'solver','test')
+        self.assertTrue(reply['simulated'])
+        self.assertEqual(engine.store.run(engine.rid)['reserved'],0)
+
+    def test_quarantine(self):
+        engine=self.engine()
+        engine.collect()
+        questions=self.root/'protected.jsonl'
+        question=engine.store.episodes(engine.rid)[0]['question']['question']
+        questions.write_text(canonical({'question':question})+'\n')
+        second=self.engine({'evaluation':{'quarantine':str(questions)}})
+        second.collect()
+        self.assertEqual(second.store.episodes(second.rid)[0]['decision']['reason'],'protected_or_duplicate_question')
+
+    def test_single_writer(self):
+        engine=self.engine()
+        second=Store(engine.store.root)
+        self.addCleanup(second.close)
+        with engine.store.lock():
+            with self.assertRaises(RuntimeError):
+                with second.lock():pass
+
+    def test_export_excludes_negatives(self):
+        engine=self.engine()
+        engine.collect()
+        ep=engine.store.episode(engine.rid,0)
+        ep['decision']={'selected':None,'reason':'supported flaw'}
+        engine.store.save_episode(engine.rid,0,ep,'rejected')
+        manifest=engine.export()
+        self.assertEqual(manifest['rows'],3)
+        self.assertNotIn(0,[r['episode'] for r in manifest['members']])
+
+    def test_ara_requires_supported_negative(self):
+        engine=self.engine({'training':{'mode':'ara','min_examples':1}})
+        engine.collect()
+        with self.assertRaises(Halt):engine.export()
+        ep=engine.store.episode(engine.rid,0)
+        # A specific judged flaw is required, not just a minority answer.
+        ep['critics']['3']={'verdict':'fail','severity':'material','objection':'An explicit invalid arithmetic step.'}
+        engine.store.save_episode(engine.rid,0,ep)
+        manifest=engine.export()
+        rows=[json.loads(line) for line in (engine.store.root/engine.rid/'dataset.jsonl').read_text().splitlines()]
+        self.assertEqual(sum(row['positive'] is False for row in rows),1)
+        self.assertEqual(manifest['mode'],'ara')
+
+
+class ReportTests(Workspace):
+    def test_prior_config_snapshot_without_study(self):
+        engine=self.engine()
+        cfg=engine.cfg.copy();cfg.pop('study')
+        with engine.store.db:
+            engine.store.db.execute('UPDATE runs SET config=? WHERE id=?',(canonical(cfg),engine.rid))
+        self.assertEqual(reporting.summarize(engine.store,engine.rid)['strand'],0)
+
+    def test_archive_escapes_generated_html(self):
+        engine=self.engine()
+        engine.collect()
+        ep=engine.store.episode(engine.rid,0)
+        ep['question']['question']='<script>alert(1)</script>'
+        engine.store.save_episode(engine.rid,0,ep)
+        output=self.root/'archive'
+        reporting.browse(engine.store,engine.rid,output)
+        text=(output/'index.html').read_text()
+        self.assertNotIn('<script>',text)
+        self.assertIn('&lt;script&gt;',text)
+
+    def test_annotations_missing_not_negative_and_rubrics_separate(self):
+        engine=self.engine()
+        engine.collect()
+        for rubric in ('v1','v2'):
+            reporting.annotate(engine.store,engine.rid,0,'reviewer',rubric,{'philosophical':1},'evidence')
+        output=self.root/'report'
+        reporting.report(engine.store,[engine.rid],output)
+        rows=json.loads((output/'review-series.json').read_text())
+        self.assertEqual(len(rows),2)
+        self.assertTrue(all(r['annotated']==1 and r['total_episodes']==4 and r['mean']==1 for r in rows))
+
+    def test_family_bootstrap(self):
+        rows=[{'domain':'a','family':'same','candidate':1,'parent':0} for _ in range(4)]
+        result=paired(rows,100)
+        self.assertEqual(result['families'],1)
+        self.assertEqual(result['gain'],1)
+        self.assertEqual(result['interval'],[1,1])
+
+
+if __name__=='__main__':unittest.main()
