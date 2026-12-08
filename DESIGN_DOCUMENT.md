@@ -488,6 +488,17 @@ running on the GPU host for the remaining day. Use bounded, renewable execution
 allocations and record unfinished work explicitly in the report. The separate
 chat-dreaming and bare-continuation conditions receive no engineering-topic seed.
 
+Data must remain fetchable during execution or after an interruption. Export
+selected runs from one read-only database transaction, including all attempts
+and pending reservations. Package datasets, receipts, bounded text-log prefixes,
+HTML inspection and report inputs without model binaries, adapters or credential
+files. Hash the files and record separately observed filesystem artifacts,
+truncation and omissions. Fetch only a completed immutable snapshot directory;
+its creation never acquires the coordinator writer lock or pauses a native job.
+Treat the bundle as a private inspection copy. Remote execution resumes against
+the original durable state and native assets, not against an incomplete model
+backup on the reporting machine.
+
 For native handoff checks, `study.manage_initial_worker: true` also places the
 first round on an owned explorer using the candidate-server template. Subsequent
 rounds use that template with their verified parent adapter; control roles retain

@@ -10,7 +10,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 77 local tests
+Status reconciled against the implementation on 8 December 2026: 78 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.
@@ -19,6 +19,7 @@ runs do not establish native model quality or hardware capacity.
 - [x] Implement and test explicit renewed time allocations while preserving historical run configuration and charged budgets.
 - [x] Implement and test cumulative LoRA dataset refit with prior-batch hashes, deduplication and strand isolation; distinguish it from optimizer continuation.
 - [x] Test read-only inspection/search while the coordinator holds its writer lock.
+- [x] Export scoped, checksummed inspection snapshots during an active writer transaction, retaining pending requests, datasets, text receipts/logs and HTML; exclude native model assets and credential files, and mark separately observed/truncated artifacts.
 - [x] Archive the pinned coordinator source for new runs and verify it before run-level resume/diagnosis/export/replay after a checkout update; refuse changed snapshots.
 - [x] Preserve the original working directory during saved-source recovery and test that both coordinator and Python job workers avoid importing a different checkout; support native `path_base: "cwd"` within the isolated artifact root.
 - [x] Resume a recognized unfinished study under its verified saved coordinator before acquiring the writer lock; test that completed inference is not repeated. This preserves the original coordinator rather than migrating its semantics.
@@ -32,6 +33,7 @@ runs do not establish native model quality or hardware capacity.
 - [x] Create the owned output parent required by SQW's native path contract, and reject output aliases or run storage overlapping immutable packages.
 - [x] Execute a selected real answer-only batch through native validation, mask audit, planning, one optimizer step and adapter export with the corrected output-parent contract.
 - [x] Run a bounded real independent selector diagnostic on the abliterated endpoint with label-separated authored questions, sealed predictions and full failure evidence; this small check does not qualify selector accuracy.
+- [x] Complete a separate six-question circuits/mechanics diagnostic: all 24 branches and all six accepted answers match the sealed independent key; retain its limited size and lack of wrong-answer discrimination as explicit limits.
 - [ ] Resolve the observed unchanged-reformulation rejection and qualify accepted selections on a broader independent diagnostic before scaling useful-topic learning.
 - [x] Compare one observed arithmetic failure with matching question, seed and settings across resident GPU and isolated CPU; preserve both replies and the failed collection. This does not qualify either path's reasoning accuracy or attribute a root cause.
 - [ ] Qualify the complete collected-batch -> native update -> cold evaluation -> recorded decision path using the current implementation.

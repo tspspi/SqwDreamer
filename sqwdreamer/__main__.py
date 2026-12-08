@@ -87,9 +87,9 @@ def main(argv=None):
             p.add_argument('--until',choices=('select','export','train','evaluate'),default='evaluate')
             p.add_argument('--self-approval',action='store_true')
             p.add_argument('--mode',choices=('lora','ara','full'))
-    for name in ('resume','reevaluate','inspect','browse','report','compare','export-dataset','replay-selection','annotate','diagnose','search','estimate'):
+    for name in ('resume','reevaluate','inspect','browse','report','compare','snapshot','export-dataset','replay-selection','annotate','diagnose','search','estimate'):
         p=sub.add_parser(name);p.add_argument('--storage',default='runs')
-        if name in ('report','compare'):
+        if name in ('report','compare','snapshot'):
             p.add_argument('--runs',nargs='+',required=True)
         else:
             p.add_argument('--run',required=True)
@@ -102,6 +102,7 @@ def main(argv=None):
             p.add_argument('--allocation-seconds',type=int,default=1800)
         if name in ('inspect','annotate'):p.add_argument('--episode',type=int)
         if name in ('browse','report'):p.add_argument('--output')
+        if name=='snapshot':p.add_argument('--output',required=True)
         if name=='annotate':
             p.add_argument('--author',required=True);p.add_argument('--rubric',required=True)
             p.add_argument('--labels',required=True,help='JSON object of review dimension scores in [0,1]')
@@ -154,7 +155,7 @@ def main(argv=None):
                     rid=store.create(cfg)
                     result=execute(store,rid,args.until)
         else:
-            read_only=args.command in ('inspect','browse','report','compare','search','estimate')
+            read_only=args.command in ('inspect','browse','report','compare','snapshot','search','estimate')
             store=Store(args.storage,readonly=read_only)
             if args.command in ('resume','export-dataset','replay-selection','diagnose'):
                 from .config import implementation
@@ -186,6 +187,9 @@ def main(argv=None):
                 elif args.command=='browse':result=reporting.browse(store,args.run,args.output or str(store.root/args.run/'archive'))
                 elif args.command=='report':result=reporting.report(store,args.runs,args.output or str(store.root/'review'))
                 elif args.command=='compare':result=[reporting.summarize(store,rid) for rid in args.runs]
+                elif args.command=='snapshot':
+                    from .snapshot import capture
+                    result=capture(store,args.runs,args.output)
                 elif args.command=='export-dataset':result=Engine(store,args.run).export()
                 elif args.command=='replay-selection':
                     from .selection import decide

@@ -38,6 +38,46 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_snapshot_while_writer_active_preserves_transaction_and_excludes_assets(self):
+        from sqwdreamer.snapshot import capture
+        engine=self.engine({'episodes':1});engine.collect()
+        other=engine.store.create(self.config({'experiment':'unrelated'}))
+        root=engine.store.root/engine.rid
+        (root/'native-output').mkdir();(root/'native-output/weights.sqw').write_bytes(b'NEVER COPY MODEL DATA')
+        (root/'native-output/disguised.json').write_text('{"weight":"NEVER COPY MODEL DATA"}')
+        (root/'owned-worker.token').write_text('NEVER COPY CREDENTIAL')
+        atomic(root/'receipt.json',{'bearer_token':'NEVER COPY CREDENTIAL','completed':False})
+        with engine.store.db:
+            engine.store.db.execute('INSERT INTO requests VALUES(?,?,?,?,?,?,?,?,?,?)',('pending',engine.rid,1,'solver',0,'unfinished','running',10,'collection',None))
+            engine.store.db.execute("UPDATE runs SET reserved=10 WHERE id=?",(engine.rid,))
+        output=self.root/'download'
+        with engine.store.lock():
+            reader=Store(engine.store.root,readonly=True)
+            try:
+                engine.store.state(engine.rid,'later','interrupted','after read snapshot')
+                result=capture(reader,[engine.rid],output)
+            finally:reader.close()
+        copied=Store(output,readonly=True)
+        try:
+            self.assertNotEqual(copied.run(engine.rid)['stage'],'later')
+            self.assertEqual(copied.run(engine.rid)['reserved'],10)
+            self.assertEqual(copied.db.execute("SELECT status FROM requests WHERE key='pending'").fetchone()[0],'running')
+            with self.assertRaises(ValueError):copied.run(other)
+        finally:copied.close()
+        self.assertTrue(result['inspection_only'])
+        self.assertEqual(engine.store.run(engine.rid)['stage'],'later')
+        self.assertTrue((output/engine.rid/'archive/index.html').is_file())
+        manifest=json.loads((output/'snapshot.json').read_text())
+        self.assertFalse(manifest['resumable_model_backup'])
+        for path,expected in manifest['files'].items():self.assertEqual(file_hash(output/path),expected)
+        for path in output.rglob('*'):
+            if path.is_file():
+                self.assertNotIn(b'NEVER COPY',path.read_bytes())
+        with self.assertRaisesRegex(ValueError,'already exists'):
+            reader=Store(engine.store.root,readonly=True)
+            try:capture(reader,[engine.rid],output)
+            finally:reader.close()
+
     def test_supplied_round_schedule_preserves_fresh_questions_and_legacy_identity(self):
         from sqwdreamer.study_runner import identifier
         questions=self.root/'questions.jsonl'

@@ -36,6 +36,31 @@ never evidence of GPU execution or learning.
 Inspection, searching, comparison and report generation use a read-only database
 snapshot and remain available while the coordinator holds its writer lock.
 
+Fetchable data snapshots can be made during collection, training or interruption:
+
+```sh
+python3.11 -m sqwdreamer snapshot --storage runs/simulated --runs RUN_ID \
+  --output exports/checkpoint-001
+```
+
+Use a fresh destination outside the source storage each time. On a remote host,
+run this command there and copy the completed destination with `scp -r` or
+`rsync -a`. The snapshot contains a scoped SQLite database, all recorded attempts
+and pending states, datasets, text receipts/logs, HTML archives and review data.
+It does not pause or modify the experiment. The database uses one consistent
+read transaction; supporting files are observed separately, with partial/growing
+logs and skipped artifacts identified in `snapshot.json`. Files have SHA-256
+checksums. Supporting artifacts have a bounded copy budget; database records
+remain complete for the selected runs.
+
+Weights, adapters, projections, external input trees and owned worker credential
+files are excluded; named credential fields in JSON are redacted. These are
+private inspection bundles and may contain internal paths and network addresses.
+Keep them ignored by Git. They are not portable model backups: resume execution
+on the original host using its retained native assets and frozen coordinator.
+The copied database can be opened locally with `inspect`, `browse`, `search` and
+`report`, using the snapshot directory as `--storage`.
+
 An expired wall-time allocation can be explicitly renewed with
 `resume --allocation-seconds N`. This records a new allocation and keeps frozen
 configuration, dataset membership and previous token charges unchanged. It never
