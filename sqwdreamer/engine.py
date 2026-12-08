@@ -228,6 +228,8 @@ class Engine:
             self.check_limits()
             ep=self.store.episode(self.rid,number)
             if ep and ep.get('decision'):continue
+            if ep and any(item.get('condition_valid') is False for item in ep.get('solutions',[])):
+                raise Halt('saved observation violates its format condition; use a new correctly configured run')
             if ep is None:
                 settings=self.cfg['seeding']
                 evidence={'strategy':settings['strategy'],'seed':seed(self.cfg['master_seed'],self.cfg['experiment'],self.cfg['generation'],number,'observation')}
@@ -247,8 +249,10 @@ class Engine:
                 self.store.save_episode(self.rid,number,ep)
             for branch in range(len(ep['solutions']),self.cfg['branches']):
                 reply=self.request(number,'solver',ep['question']['question'],branch)
-                ep['solutions'].append({'request_key':reply['request_key'],'finish_reason':reply['finish_reason'],'unfiltered':True})
+                valid=not (self.cfg.get('study',{}).get('class')=='bare_continuation' and reply.get('prompt_format_resolved')!='raw')
+                ep['solutions'].append({'request_key':reply['request_key'],'finish_reason':reply['finish_reason'],'unfiltered':True,'condition_valid':valid})
                 self.store.save_episode(self.rid,number,ep)
+                if not valid:raise Halt('bare condition received non-raw native formatting; response retained, configure a separate raw worker')
             ep['decision']={'selected':None,'reason':'observation_only_no_approval_filter','training_eligible':False}
             self.store.save_episode(self.rid,number,ep,'observed')
         self.store.state(self.rid,'selected')

@@ -27,7 +27,7 @@ The original research brief is [docs/idea.md](docs/idea.md). That local file is
 currently ignored by Git; this design and [TODO.md](TODO.md) are self-contained
 tracked-document candidates. Neither document establishes runtime qualification.
 
-### Two experiment families
+### Two research families, three initial experiment classes
 
 1. **Useful, guided self-improvement** (`study.family: topic_learning`): use a
    configured topic pool and/or optional initial thought, explore, select a batch,
@@ -43,6 +43,14 @@ selection alter content over iterations, keeping raw dreams and selected trainin
 material distinct. Observation corpora do not silently become training data.
 Record research family, observation/learning purpose and continuation policy
 separately. Never pool frozen sampling variation with evolving-model trajectories.
+
+Implement three initial classes via `study.class`: `guided_learning` (useful
+topic-guided learning), `chat_dreaming` (topic-free ordinary chat, the default
+dreaming condition), and `bare_continuation` (a separately configured native raw
+worker). Give each its own portable example and preserve the class in every
+comparison. Selecting a completion endpoint alone does not establish bare
+formatting: verify native `prompt_format_resolved == raw`; retain mismatches for
+audit and stop that condition rather than silently mixing it with chat dreaming.
 
 ## 2. Responsibility boundary
 
@@ -146,7 +154,7 @@ seeds do not guarantee identical samples across model variants.
 ## 5. Question discovery and randomness
 
 For spontaneous-content comparisons, offer a separate observation-only track.
-Concept-free neutral raw continuations (initially `Continue.`) avoid the reasoning
+Concept-free neutral continuations (initially `Continue.`) avoid the reasoning
 question schema and correctness/critic selection. Retain every output, including
 truncation and refusals; exclude this corpus from training. Match standard and
 abliterated conditions and distinguish raw continuations from chat-template
@@ -544,6 +552,15 @@ endpoints, align iteration checkpoints, resample whole strand trajectories (pair
 where designed), and account for multiple topics/checkpoints. Report seed-pool,
 sampling, source and rubric changes as potential explanations of content drift.
 Hundreds of iterations are a configurable ceiling, not a promised feasible budget.
+
+A deadline bounds the current execution allocation, not the lifetime of a study.
+Support two operations: resume an interrupted immutable run, and extend a study
+with further rounds/strands. New rounds may use larger experience batches and
+explicitly revised recipes, bound to verified prior model references. Preserve
+earlier seeds, datasets, model outputs and decisions. Never rewrite a completed
+batch or silently reset optimizer/adapter lineage when extending. An extension
+records its predecessor plan and changed settings; historical comparisons retain
+the configuration actually used in each round.
 
 ## 13. Proposed operator interface and layout
 

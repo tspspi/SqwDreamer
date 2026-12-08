@@ -24,6 +24,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 - [x] Treat resumability, all-attempt inspection and later dream mini reports as core deliverables.
 - [x] Allow an explicit self-approval experimental flag and separately labelled lineage/claims, without requiring independent scoring to run it.
 - [x] Distinguish useful guided self-improvement from "What our LLM friends are dreaming when left alone", with separate frozen observation and eventual learning conditions.
+- [x] Define three initial experiment classes: guided learning, ordinary-chat dreaming (default) and bare continuation, with separate profiles and recorded class identity.
 - [-] Implement a second inference runtime, custom tensor manipulation, trainer or optimizer inside Dreamer.
 - [-] Start a new StreamyQwen process for every inference request.
 - [-] Treat rejected answers as positive SFT examples or consensus as ground truth.
@@ -164,6 +165,7 @@ receipts; an unavailable mode fails explicitly without substitution.
 - [ ] Repeat promising results across master seeds; separate within-run intervals from training-seed variation.
 - [ ] Configure independent strand count, iterations per strand and randomness conditions; initialize each strand from clean M0 with separate optimizer, adapter and replay lineage.
 - [ ] Plan paired conditions with common strand seeds and independent seeds across strands; prevent later-round work until its actual parent is bound.
+- [ ] Extend studies beyond an execution deadline with additional iterations/strands and revised future batch sizes, preserving immutable historical runs and verified parent/optimizer lineage.
 - [ ] Compare topic/content trajectories across strands and iterations using explicit review rubrics, coverage and strand-level uncertainty rather than treating iterations as independent trials.
 - [ ] Explore adaptive question discovery around recurring failures while retaining broad stochastic exploration.
 

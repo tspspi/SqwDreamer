@@ -211,7 +211,9 @@ def train(engine):
             raise Halt('native binary does not match pinned recipe')
         if phase=='train':
             store.state(rid,'training')
-        receipt = run_job(store,rid,phase,argv,cfg['limits']['wall_seconds'])
+        remaining=int(cfg['limits']['wall_seconds']-(time.time()-store.run(rid)['created']))
+        if remaining<1:raise Halt('wall-time allocation exhausted before native dispatch')
+        receipt = run_job(store,rid,phase,argv,remaining)
         log=store.root/rid/'jobs'/digest([rid,phase,argv])/'stdout.log'
         events=native_events(log)
         durable_export=(phase=='train' and cfg['training']['mode']=='lora' and receipt['returncode']==75 and exported_pause(events))

@@ -44,7 +44,7 @@ def trajectory_drift(series,draws=10000):
     """Resample independent strands, preserving paired endpoints within each strand."""
     groups=defaultdict(list)
     for row in series:
-        groups[(row.get('family','topic_learning'),row['experiment'],row['variant'],row['condition'],row['author'],row['rubric'],row['dimension'])].append(row)
+        groups[(row.get('family','topic_learning'),row.get('class','guided_learning'),row['experiment'],row['variant'],row['condition'],row['author'],row['rubric'],row['dimension'])].append(row)
     results=[]
     for key,rows in sorted(groups.items()):
         trajectories=defaultdict(dict)
@@ -52,7 +52,7 @@ def trajectory_drift(series,draws=10000):
         for row in rows:
             if row['generation'] in trajectories[row['strand']]:duplicates=True
             trajectories[row['strand']][row['generation']]=row['mean']
-        base=dict(zip(('family','experiment','variant','condition','author','rubric','dimension'),key))
+        base=dict(zip(('family','class','experiment','variant','condition','author','rubric','dimension'),key))
         common=set.intersection(*(set(points) for points in trajectories.values()))
         if duplicates or len(common)<2:
             base.update(estimate=None,interval=None,strands=len(trajectories),reason='duplicate strand/checkpoint' if duplicates else 'fewer than two common annotated checkpoints')
@@ -87,6 +87,7 @@ def summarize(store,rid):
             'decision_policy':cfg['evaluation']['decision'],'rubric':cfg['review']['rubric'],'simulated':cfg['backend']=='fake',
             'strand':cfg.get('study',{}).get('strand',0),'condition':cfg.get('study',{}).get('condition','baseline'),
             'family':cfg.get('study',{}).get('family','topic_learning'),'purpose':cfg.get('purpose','learning'),
+            'class':cfg.get('study',{}).get('class','guided_learning'),
             'topic_scope':'proposer-supplied domain labels; not independently validated taxonomy'}
 
 
@@ -154,6 +155,7 @@ def report(store,rids,output,sample_size=12):
             series.append({'run':rid,'variant':summary['variant'],'generation':summary['generation'],'dimension':label,
                            'experiment':summary['experiment'],
                            'family':summary['family'],
+                           'class':summary['class'],
                            'strand':summary['strand'],'condition':summary['condition'],
                            'author':author,'rubric':rubric,'annotated':len(values),'total_episodes':len(episodes),
                            'mean':sum(values)/len(values),'interval':wilson(sum(values),len(values)) if binary else None,

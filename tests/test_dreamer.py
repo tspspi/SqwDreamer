@@ -140,6 +140,22 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_bare_condition_mismatch_cannot_resume_more_samples(self):
+        engine=self.engine({'purpose':'observation','seeding':{'strategy':'unseeded'},
+                            'study':{'class':'bare_continuation'},'roles':{'solver':{'input_mode':'raw'}}})
+        with self.assertRaises(Halt):engine.collect()
+        count=engine.store.db.execute('SELECT COUNT(*) FROM requests').fetchone()[0]
+        with self.assertRaises(Halt):engine.collect()
+        self.assertEqual(count,engine.store.db.execute('SELECT COUNT(*) FROM requests').fetchone()[0])
+
+    def test_foreign_worker_pid_not_signalled(self):
+        from sqwdreamer.workers import stop
+        state=self.root/'worker';state.mkdir()
+        atomic(state/'owner.json',{'pid':12345,'process_identity':'original native process','owned':True})
+        with patch('sqwdreamer.workers.process_identity',return_value='different reused PID'),patch('sqwdreamer.workers.os.kill') as kill:
+            with self.assertRaises(RuntimeError):stop(state)
+        kill.assert_not_called()
+
     def test_observation_is_unfiltered_and_not_trainable(self):
         engine=self.engine({'purpose':'observation','seeding':{'strategy':'unseeded'},'episodes':2})
         engine.collect()

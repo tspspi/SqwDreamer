@@ -59,6 +59,23 @@ Discovery verifies the advertised model ID. An operator-pinned artifact
 fingerprint records provenance; `/v1/models` alone does not attest weight bytes.
 Generated domains are model-proposed labels, not independent classifications.
 
+For a separate worker owned by the experiment, copy
+`profiles/native-raw-server.example.json` into ignored local configuration, set
+the package, optional native authentication, resource ceilings and an unused
+loopback port, then invoke the helper on that host:
+
+```sh
+python3.11 -m sqwdreamer.workers start --binary /PATH/TO/streamyqwen-serve \
+  --config local/raw-server.json --state runs/owned-raw-worker
+python3.11 -m sqwdreamer.workers stop --state runs/owned-raw-worker
+```
+
+The helper validates native configuration, refuses an occupied endpoint, records
+PID/start-command/config/binary identity, checks discovery, and signals only the
+verified owned process. Startup timeouts retain evidence for reconciliation.
+It does not manage system services. Native CPU/GPU flags and model fit still
+need host-specific qualification; the example is an explicit CPU configuration.
+
 ## Native training
 
 See [docs/native-binding.md](docs/native-binding.md). Recipes contain argument
@@ -73,7 +90,7 @@ If the coordinator loses contact with a possibly active job, it refuses to launc
 another copy. Resume reuses frozen command/resource plans and reconciles receipts.
 An unsuccessful job requires inspection rather than an automatic training retry.
 
-Automatic model transitions, managed inference workers, native checkpoint resume,
+Automatic model transitions, worker scheduling, native checkpoint resume,
 independent promotion gates, full fine-tuning, reasoning-plus-final export and
 native token/activation-noise bindings remain unqualified or unimplemented.
 The current evaluator requires a separately cold-loaded candidate endpoint; it
@@ -127,6 +144,10 @@ and **What our LLM friends are dreaming when left alone**
 (`unconstrained_dreaming`). The latter starts with a frozen-model observation
 baseline; later autonomous-learning conditions will be separately identified.
 Reports keep family, purpose, model variant, condition and strand distinct.
+There are three initial `study.class` values: `guided_learning`, `chat_dreaming`
+and `bare_continuation`. Ordinary chat is the default dreaming condition.
+`profiles/bare-continuation.example.json` is the optional raw-worker comparison;
+it stops if native responses do not confirm raw prompt formatting.
 
 `profiles/observation.example.json` selects an observation-only track with
 `purpose: "observation"` and `seeding.strategy: "unseeded"`. It samples independent

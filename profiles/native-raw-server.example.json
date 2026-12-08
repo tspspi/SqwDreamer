@@ -1,0 +1,16 @@
+{
+  "model": "/PATH/TO/IMMUTABLE_PACKAGE",
+  "model_id": "dreamer-owned-raw-model",
+  "host": "127.0.0.1",
+  "port": 18107,
+  "prompt_format": "raw",
+  "constrain_tool_calls": 0,
+  "opencl": 0,
+  "cpu_threads": 2,
+  "expert_cache_capacity": 4,
+  "default_max_tokens": 256,
+  "max_rss_mib": 4096,
+  "min_available_mib": 4096,
+  "max_pageout_mib": 0,
+  "request_timeout_seconds": 120
+}

@@ -21,7 +21,7 @@ DEFAULTS = {
                    "approval_threshold": 0.8, "minimum_gain": 0.01, "bootstrap_draws": 10000},
     "execution": {"backend": "auto", "reserve_mib": 2048, "max_memory_mib": None},
     "review": {"rubric": "dream-content-v1", "dimensions": ["creative", "technical", "philosophical", "brutal", "moral", "amoral"]},
-    "study": {"family": "topic_learning", "strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}}},
+    "study": {"family": "topic_learning", "class": "guided_learning", "strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}}},
 }
 MODEL_KEYS = {"url", "model", "variant", "fingerprint", "bearer_token_env", "bearer_token_file", "package", "candidate_url", "candidate_model", "metadata_files"}
 RECIPE_KEYS = {"validate", "plan", "train", "resume", "receipt", "output_options", "gpu_required", "native_binary_sha256"}
@@ -143,6 +143,10 @@ def load(path):
     for field in ('strands','iterations'):
         if type(cfg['study'][field]) is not int or cfg['study'][field]<1:
             raise ValueError('study.'+field+' must be positive')
+    if cfg['study']['class'] not in ('guided_learning','chat_dreaming','bare_continuation'):
+        raise ValueError('unknown experiment class')
+    if cfg['study']['class']=='bare_continuation' and cfg['roles']['solver'].get('input_mode')!='raw':
+        raise ValueError('bare continuation requires completion API and a raw-configured worker')
     for key in ("suite", "quarantine"):
         if cfg["evaluation"][key]:
             cfg["evaluation"][key] = str((path.parent / cfg["evaluation"][key]).resolve())
