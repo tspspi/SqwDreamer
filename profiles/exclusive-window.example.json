@@ -1,0 +1,20 @@
+{
+  "production": "/PATH/TO/COMPATIBLE_DEPLOYMENT",
+  "pins": {
+    "/PATH/TO/COMPATIBLE_DEPLOYMENT/guardian.py": "REPLACE_WITH_SHA256",
+    "/PATH/TO/COMPATIBLE_DEPLOYMENT/supervisor_pages.py": "REPLACE_WITH_SHA256",
+    "/PATH/TO/COMPATIBLE_DEPLOYMENT/run-service.sh": "REPLACE_WITH_SHA256",
+    "/PATH/TO/COMPATIBLE_DEPLOYMENT/server.json": "REPLACE_WITH_SHA256",
+    "/PATH/TO/COMPATIBLE_DEPLOYMENT/source/bin/streamyqwen-serve": "REPLACE_WITH_SHA256"
+  },
+  "work_root": "/PATH/TO/ISOLATED_WORK",
+  "native_roots": ["/PATH/TO/ISOLATED_WORK"],
+  "lease_files": ["/PATH/TO/SHARED_GPU_EXECUTION.lock"],
+  "workers": [],
+  "commands": [
+    ["python3", "-m", "sqwdreamer", "study-run", "--config", "/PATH/TO/ISOLATED_WORK/profile.json", "--until", "select", "--allocation-seconds", "{remaining_seconds}"],
+    ["python3", "-m", "sqwdreamer", "study-run", "--config", "/PATH/TO/ISOLATED_WORK/profile.json", "--until", "evaluate", "--allocation-seconds", "{remaining_seconds}"]
+  ],
+  "maximum_seconds": 5400,
+  "cleanup_seconds": 600
+}

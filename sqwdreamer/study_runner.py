@@ -149,6 +149,7 @@ def run(cfg,store,allocation_seconds=None,until='evaluate'):
     state['allocations'].append({'started':time.time(),'deadline':deadline,'generation_budget':cfg['limits']['generated_tokens'],
                                 'evaluation_budget':cfg['limits']['evaluation_tokens'],'config_digest':digest(cfg)})
     state['status']='running';state['reason']=None
+    state.pop('requested_stop',None)
     persist(store,key,state)
     for strand in range(cfg['study']['strands']):
         for condition,overrides in sorted(cfg['study']['conditions'].items()):
@@ -212,13 +213,13 @@ def run(cfg,store,allocation_seconds=None,until='evaluate'):
                 if cfg['purpose']=='observation':
                     store.state(rid,'selected','closed','frozen-model observation; no training')
                 elif until=='select':
-                    slot['status']='selected';state['status']='interrupted';state['reason']='requested selection stop';persist(store,key,state);return state
+                    slot['status']='selected';state['status']='interrupted';state['reason']='requested selection stop';state['requested_stop']='select';persist(store,key,state);return state
                 else:
                     result=execute(store,rid,until)
                     if result['status']=='interrupted':
                         slot['status']='interrupted';state['status']='interrupted';state['reason']=result['reason'];persist(store,key,state);return state
                     if until!='evaluate':
-                        slot['status']=result['stage'];state['status']='interrupted';state['reason']='requested stage stop';persist(store,key,state);return state
+                        slot['status']=result['stage'];state['status']='interrupted';state['reason']='requested stage stop';state['requested_stop']=until;persist(store,key,state);return state
                     assessment=store.read(rid,'evaluation.json')
                     if assessment.get('cold_reload_verified') is not True:
                         raise Halt('learning strand cannot advance without verified cold candidate evaluation')

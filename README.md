@@ -175,6 +175,33 @@ verified owned process. Startup timeouts retain evidence for reconciliation.
 It does not manage system services. Native CPU/GPU flags and model fit still
 need host-specific qualification; the example is an explicit CPU configuration.
 
+For an explicitly approved exclusive test window on a compatible Linux guardian
+deployment, `sqwdreamer.maintenance` provides a separate operational controller.
+It expects `guardian.py`, `supervisor_pages.py`, a `run-service.sh` launcher that
+honors `STOP`, and an owner receipt containing guardian/native PIDs. It is not a
+general service manager. Resolve `profiles/exclusive-window.example.json` into
+private configuration and pin every deployment file plus experiment inputs.
+
+```sh
+python3.11 -m sqwdreamer.maintenance --plan local/window.json --state /PATH/TO/ISOLATED_WORK/window-state
+```
+
+The default only checks hashes, process ownership, active experiments and native
+discovery. `--execute --approve-production-downtime` deliberately suspends the
+deployment and must be used only after the operator has authorized that downtime.
+The controller journals its STOP marker, saves the launcher environment privately,
+obtains the configured execution locks, runs bounded command phases and drains
+new owned workers before restoring the pinned launcher. Remaining work time is
+substituted into `{remaining_seconds}`; cleanup time is reserved separately.
+Optional `workers` records contain native `binary`, `config` and `state` paths.
+Keep the state directory private: its saved environment may contain credentials.
+
+`--restore` reconciles a recorded window after controller interruption. It refuses
+restoration over a possibly active native job or a foreign STOP marker. A native
+job that cannot stop, changed deployment files or unverified production readiness
+requires reconciliation; it never triggers a blind duplicate launcher or kill
+escalation. Simulated restoration tests do not qualify a live deployment cycle.
+
 ## Native training
 
 See [docs/native-binding.md](docs/native-binding.md). Recipes contain argument

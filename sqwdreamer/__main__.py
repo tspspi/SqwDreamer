@@ -205,7 +205,9 @@ def main(argv=None):
                     result=values
                 elif args.command=='annotate':result=reporting.annotate(store,args.run,args.episode,args.author,args.rubric,json.loads(args.labels),args.note)
         print(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False))
-        if isinstance(result,dict) and result.get('status')=='interrupted':return 2
+        if isinstance(result,dict) and result.get('status')=='interrupted':
+            if args.command=='study-run' and result.get('requested_stop')==args.until:return 0
+            return 2
         return 0
     except (ValueError,RuntimeError,OSError) as error:
         print(type(error).__name__+': '+str(error),file=sys.stderr)

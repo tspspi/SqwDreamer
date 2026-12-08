@@ -317,6 +317,16 @@ permit, or drain a Dreamer-owned worker, release its allocation, train and reloa
 through StreamyQwen on one device. Never unload an unrelated service. On resume,
 reattach to a verified worker or replace an absent owned worker after recovery.
 
+A separate operator-approved maintenance window can suspend a compatible Linux
+guardian deployment when co-residency cannot preserve its resource policy. Its
+default action is read-only preflight. Execution requires explicit downtime
+authorization, pinned production/worker inputs, a uniquely owned STOP marker and
+the existing execution leases. Retain the launcher environment privately, reserve
+cleanup time, and journal restoration intent before removing the STOP marker.
+Never restore over possibly active native work or launch a duplicate supervisor
+after a readiness timeout. Local failure/recovery tests qualify the controller's
+protocol; a live deployment cycle requires separate evidence.
+
 Default placement is `auto`: discover host resources and query StreamyQwen's
 supported backends. Prefer a qualified GPU route for the requested operation;
 otherwise select CPU if that operation and recipe support it. Record the reason.

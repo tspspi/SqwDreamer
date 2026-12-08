@@ -38,6 +38,21 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_requested_study_pause_succeeds_but_next_real_interruption_does_not(self):
+        from sqwdreamer.__main__ import main
+        self.config({'episodes':1,'training':{'min_examples':1,'recipe':{'validate':['streamyqwen-train-lora'],'train':['streamyqwen-train-lora']}}})
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):code=main(['study-run','--config',str(self.path),'--until','select'])
+        self.assertEqual(code,0)
+        state=json.loads(output.getvalue());self.assertEqual(state['requested_stop'],'select')
+        store=Store(self.root/'runs');self.addCleanup(store.close)
+        count=store.db.execute('SELECT count(*) FROM requests').fetchone()[0]
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):code=main(['study-run','--config',str(self.path),'--until','train'])
+        self.assertEqual(code,2)  # Simulated data cannot establish a native update.
+        self.assertNotIn('requested_stop',json.loads(output.getvalue()))
+        self.assertEqual(store.db.execute('SELECT count(*) FROM requests').fetchone()[0],count)
+
     def test_quarantine_blocks_numeric_templates_and_declared_ancestry_without_disclosing_text(self):
         from sqwdreamer.quarantine import Boundary
         protected='An ideal ohmic resistor of 8 ohms has a constant voltage of 24 volts across it. What is the steady current through it, in amperes?'
@@ -789,7 +804,7 @@ with patch('sqwdreamer.config.implementation',return_value='different-version'):
     sys.exit(main(sys.argv[1:]))
 """
         result=subprocess.run([sys.executable,'-c',script,'study-run','--config='+str(self.path),'--allocation-seconds','30','--until','select'],capture_output=True,text=True,timeout=30)
-        self.assertEqual(result.returncode,2,result.stderr)
+        self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('verified saved coordinator',result.stderr)
         self.assertEqual(json.loads(result.stdout)['id'],state['id'])
         self.assertEqual(store.db.execute('SELECT count(*) FROM attempts').fetchone()[0],before)

@@ -10,7 +10,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 84 local tests
+Status reconciled against the implementation on 8 December 2026: 94 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.
@@ -46,6 +46,8 @@ runs do not establish native model quality or hardware capacity.
 - [x] Bind native Python job workers to the coordinator package explicitly when embedded outside the checkout; retain worker bootstrap logs and missing-receipt exit metadata without assuming native completion.
 - [ ] Exercise learning-strand handoff and recovery across at least two small cumulative-refit rounds; observation-strand scheduling already has local tests.
 - [ ] Qualify native learning in an exclusive execution window or another proven arrangement that preserves production: co-resident checks encountered host-wide swap guards and the production supervisor's stricter process-swap restart policy. Prepared exclusive profiles require agreement before deliberate service downtime.
+- [x] Implement and locally test a Linux guardian-window controller with read-only preflight, explicit downtime flag, pinned deployment/worker inputs, saved launcher environment, execution locks, bounded phases, owned-worker cleanup and recoverable restoration; live suspension/restoration remains unqualified.
+- [x] Return success for an explicitly requested study stage stop, retain its resumable status and clear the stop marker before the next allocation; test that genuine subsequent interruptions still return failure without repeating saved inference.
 - [x] Add an optional owned worker for first-round exploration, pin the native binary/template, and retain frozen control-role assignments; later rounds can use the same worker template with their parent adapter.
 - [x] Add explicit supplied-question offsets and round strides with recorded source indices and nonoverlapping round slices; preserve existing study identities when these options are unused.
 - [ ] Run a representative collection/training pilot to measure usable batch size, memory, throughput and evaluation reserve before committing to a deadline schedule.
