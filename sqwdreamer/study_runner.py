@@ -22,8 +22,11 @@ def identifier(cfg):
     if cfg['study'].get('manage_initial_worker'):
         server=cfg['training']['recipe']['candidate_server']
         base=digest([base,'managed_initial_worker',server,{p:cfg['_input_hashes'].get(p) for p in server.values()}])[:20]
-    if cfg['selection'].get('review_all') or cfg['selection']['support']!=3:
-        base=digest([base,'selection',cfg['selection']])[:20]
+    selection=dict(cfg['selection'])
+    if selection['policy']=='v2':selection.pop('vote_fraction',None)
+    if cfg['branches']!=4 or selection['policy']!='v2':base=digest([base,'ensemble',cfg['branches'],selection])[:20]
+    elif selection.get('review_all') or selection['support']!=3:
+        base=digest([base,'selection',selection])[:20]
     if cfg['evaluation'].get('overlap_policy','exact')!='exact':
         boundary={key:cfg['evaluation'][key] for key in ('overlap_policy','overlap_threshold','overlap_min_tokens')}
         protected={field:cfg['_input_hashes'].get(cfg['evaluation'].get(field)) for field in ('suite','quarantine','approval_questions')}

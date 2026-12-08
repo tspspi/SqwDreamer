@@ -33,6 +33,32 @@ python3.11 -m sqwdreamer report --storage runs/simulated --runs RUN_ID
 
 Simulation checks orchestration and recovery. It does not train a model and is
 never evidence of GPU execution or learning.
+
+`profiles/engineering-40x30.example.json` describes the larger sampling test:
+40 generated question attempts and 30 candidate answers per valid question.
+Selection policy `v3` requires both a configured vote fraction (default 75% of
+all candidate slots, including invalid/truncated slots in the denominator) and
+at least `selection.support` distinct answer/derivation texts. Duplicate replies
+contribute to observed sampling mass but never satisfy the distinct-text minimum.
+Votes are consistency evidence, not independent correctness. The default four-
+candidate `v2` policy retains its original behavior. Observation-only studies
+can also configure larger candidate counts without applying a selector.
+
+For a persistent sampling phase with hourly data-only snapshots:
+
+```sh
+python3.11 -m sqwdreamer.runner --config local/sampling.json \
+  --state /PATH/TO/ISOLATED_WORK/sampling-supervisor --interval 3600 \
+  --allocation-seconds 86400
+```
+
+Launch under an existing persistent process/session facility. The supervisor
+records its coordinator identity, a 30-second progress heartbeat and periodic
+snapshot paths. It stops after selection; native training never starts from this
+command. An explicit new supervisor state/allocation can resume the same study
+without repeating committed replies. Inspect prior ownership before restarting.
+HTTP retries have a bounded configurable delay and repeat discovery after a
+failure; token charges and uncertain attempts remain recorded.
 Inspection, searching, comparison and report generation use a read-only database
 snapshot and remain available while the coordinator holds its writer lock.
 

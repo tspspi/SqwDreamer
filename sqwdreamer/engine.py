@@ -130,6 +130,9 @@ class Engine:
                     self.store.db.execute("UPDATE attempts SET status='failed',finished=?,error=?,reply=? WHERE request_key=? AND number=?",(time.time(),type(error).__name__+': '+str(error),canonical(failure) if failure else None,key,count))
                     self.store.db.execute("UPDATE requests SET status='failed' WHERE key=?",(key,))
                 self.store.event(self.rid,'request_failed',{'key':key,'attempt':count,'error':str(error)})
+                if hasattr(self,'verified_models'):self.verified_models.discard(binding)
+                if count<self.cfg['limits']['max_attempts']:
+                    time.sleep(min(self.cfg['limits'].get('retry_delay_seconds',1),max(0,self.store.deadline(self.rid)-time.time())))
                 continue
             self.commit_reply(key,count,reply,used,reserved,maximum)
             return reply
@@ -260,7 +263,8 @@ class Engine:
                     solution = None
                 ep['solutions'].append({'solution':solution,'finish_reason':reply['finish_reason'],'request_key':reply['request_key']})
                 self.store.save_episode(self.rid,number,ep)
-            answer,members,_ = leading(q,ep['solutions'],self.cfg['selection']['support'])
+            fraction=self.cfg['selection'].get('vote_fraction') if self.cfg['selection']['policy']=='v3' else None
+            answer,members,_ = leading(q,ep['solutions'],self.cfg['selection']['support'],fraction)
             if members:
                 if 'reformulation' not in ep:
                     ep['reformulation'] = self.control(number,'reformulator',canonical({'question':q['question']}))
@@ -288,7 +292,7 @@ class Engine:
                     if str(branch) not in ep['critics']:
                         ep['critics'][str(branch)] = self.control(number,'critic',canonical({'question':q['question'],'solution':ep['solutions'][branch]['solution']}),branch) or {}
                         self.store.save_episode(self.rid,number,ep)
-            ep['decision'] = decide(q,ep['solutions'],self.cfg['selection']['support'],ep.get('reformulation'),ep.get('blind'),ep['critics'],ep.get('reformulation_review'))
+            ep['decision'] = decide(q,ep['solutions'],self.cfg['selection']['support'],ep.get('reformulation'),ep.get('blind'),ep['critics'],ep.get('reformulation_review'),fraction)
             self.store.save_episode(self.rid,number,ep,'accepted' if ep['decision']['selected'] is not None else 'rejected')
         self.store.state(self.rid,'selected')
         return self.store.episodes(self.rid)

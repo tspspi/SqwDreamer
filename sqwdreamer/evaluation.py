@@ -27,9 +27,9 @@ def paired(items,draws=10000,random_seed=1):
             'scope':'within-run paired families; does not measure training-seed variation'}
 
 
-def selector_diagnostics(episodes,labels):
+def selector_diagnostics(episodes,labels,branches=4):
     total=len(labels)
-    result={'items':total,'accepted':0,'first_correct':0,'branch_correct':0,'any_correct':0,'majority_correct':0,
+    result={'items':total,'branches_per_question':branches,'branch_slots':total*branches,'accepted':0,'first_correct':0,'branch_correct':0,'any_correct':0,'majority_correct':0,
             'selected_correct':0,'unanimous_wrong':0,'matched_subset_lift':None}
     lift=[]
     for ep,label in zip(episodes,labels):
@@ -42,17 +42,17 @@ def selector_diagnostics(episodes,labels):
             except (ValueError,KeyError,TypeError,ZeroDivisionError):
                 value=None
             values.append(value)
-        values=(values+[None]*4)[:4]
+        values=(values+[None]*branches)[:branches]
         correct=[v==expected for v in values]
         result['first_correct']+=int(correct[0]);result['branch_correct']+=sum(correct)
         result['any_correct']+=int(any(correct))
-        result['majority_correct']+=int(values.count(expected)>=3)
+        result['majority_correct']+=int(values.count(expected)>=branches//2+1)
         result['unanimous_wrong']+=int(all(v is not None for v in values) and len(set(values))==1 and not any(correct))
         selected=(ep.get('decision') or {}).get('selected')
         if selected is not None:
             result['accepted']+=1
             result['selected_correct']+=int(correct[selected])
-            lift.append(int(correct[selected])-sum(correct)/4)
+            lift.append(int(correct[selected])-sum(correct)/branches)
     result['matched_subset_lift']=sum(lift)/len(lift) if lift else None
     result['coverage']=result['accepted']/total if total else None
     result['conditional_accuracy']=result['selected_correct']/result['accepted'] if result['accepted'] else None
@@ -73,7 +73,7 @@ def diagnose(engine,labels_path):
     for ep,label in zip(episodes,labels):
         if ep['question']['question']!=label['question'] or ep['question']['answer_kind']!=label['answer_kind']:
             raise ValueError('diagnostic question/answer contract mismatch')
-    result=selector_diagnostics(episodes,labels)
+    result=selector_diagnostics(episodes,labels,engine.cfg['branches'])
     result.update(labels_digest=digest(labels),predictions_digest=digest(episodes),training_eligible=False)
     engine.store.payload(engine.rid,'selector-diagnostics.json',result)
     return result

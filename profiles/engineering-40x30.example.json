@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "experiment": "engineering-40x30",
+  "storage": "../runs/engineering-40x30",
+  "models": {
+    "explorer": {
+      "url": "http://INFERENCE_HOST:PORT",
+      "model": "REPLACE_WITH_ADVERTISED_MODEL_ID",
+      "variant": "REPLACE_WITH_VARIANT",
+      "fingerprint": "REPLACE_WITH_IMMUTABLE_PACKAGE_FINGERPRINT",
+      "package": "/PATH/TO/IMMUTABLE_PACKAGE",
+      "bearer_token_file": "../local/inference.token"
+    }
+  },
+  "training": {
+    "mode": "lora",
+    "min_examples": 8,
+    "max_supervised_tokens": 32768,
+    "label_inspector": [
+      "/PATH/TO/sqwdreamer-tokenizer",
+      "/PATH/TO/IMMUTABLE_PACKAGE"
+    ],
+    "recipe": {
+      "validate": [
+        "/PATH/TO/streamyqwen-train-lora",
+        "--model",
+        "{model}",
+        "--data",
+        "{dataset}",
+        "--validate-data",
+        "--memory-limit-mib",
+        "{memory_mib}",
+        "--min-available-mib",
+        "{reserve_mib}",
+        "--max-tokens",
+        "2048",
+        "--json"
+      ],
+      "plan": [
+        "/PATH/TO/streamyqwen-train-lora",
+        "--model",
+        "{model}",
+        "--plan-only",
+        "--memory-limit-mib",
+        "{memory_mib}",
+        "--min-available-mib",
+        "{reserve_mib}",
+        "--rank",
+        "1",
+        "--last-layers",
+        "1",
+        "--max-tokens",
+        "2048"
+      ],
+      "train": [
+        "/PATH/TO/streamyqwen-train-lora",
+        "--model",
+        "{model}",
+        "--data",
+        "{dataset}",
+        "--run",
+        "{run}",
+        "--export",
+        "{export}",
+        "--memory-limit-mib",
+        "{memory_mib}",
+        "--min-available-mib",
+        "{reserve_mib}",
+        "--rank",
+        "1",
+        "--last-layers",
+        "1",
+        "--max-tokens",
+        "2048",
+        "--passes",
+        "1",
+        "--json"
+      ]
+    },
+    "target": "answer_only"
+  },
+  "episodes": 40,
+  "branches": 30,
+  "selection": {
+    "policy": "v3",
+    "support": 3,
+    "vote_fraction": 0.75
+  },
+  "seeding": {
+    "strategy": "concepts",
+    "concepts": [
+      "ideal DC circuits and exact resistance ratios",
+      "gear ratios and mechanical advantage",
+      "forces, work and energy with explicit units",
+      "lever equilibrium and torque balance"
+    ],
+    "min_terms": 1,
+    "max_terms": 2
+  },
+  "limits": {
+    "generated_tokens": 1500000,
+    "evaluation_tokens": 100000,
+    "wall_seconds": 86400,
+    "timeout_seconds": 600,
+    "max_attempts": 6,
+    "retry_delay_seconds": 10
+  },
+  "roles": {
+    "solver": {
+      "model": "explorer",
+      "enable_thinking": false,
+      "max_tokens": 512
+    },
+    "blind_solver": {
+      "model": "explorer",
+      "enable_thinking": false,
+      "max_tokens": 512
+    },
+    "proposer": {
+      "model": "explorer",
+      "enable_thinking": false,
+      "max_tokens": 512
+    },
+    "reformulator": {
+      "model": "explorer",
+      "enable_thinking": false,
+      "max_tokens": 512
+    },
+    "reformulation_critic": {
+      "model": "explorer",
+      "enable_thinking": false,
+      "max_tokens": 384
+    },
+    "critic": {
+      "model": "explorer",
+      "enable_thinking": false,
+      "max_tokens": 384
+    },
+    "reviewer": {
+      "model": "explorer",
+      "enable_thinking": false,
+      "max_tokens": 384
+    },
+    "consolidator": {
+      "model": "explorer",
+      "enable_thinking": false,
+      "max_tokens": 384
+    }
+  },
+  "evaluation": {
+    "overlap_policy": "template_similarity",
+    "suite": "/PATH/TO/HELDOUT_QUESTIONS.jsonl",
+    "quarantine": "/PATH/TO/PROTECTED_QUESTIONS.jsonl",
+    "decision": "report_only",
+    "max_tokens": 128
+  }
+}

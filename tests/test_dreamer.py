@@ -38,6 +38,31 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_retry_waits_and_rediscovers_the_same_binding_after_transport_failure(self):
+        from sqwdreamer.backend import NativeFailure
+        engine=self.engine({'backend':'http','limits':{'max_attempts':2,'retry_delay_seconds':10},
+            'models':{'fixture':{'model':'fixture','fingerprint':'fixture-v1','url':'http://localhost:12345'}}})
+        calls=0
+        def generate(client,*args):
+            nonlocal calls
+            calls+=1
+            if calls==1:raise NativeFailure('temporary transport failure',{'fixture':True})
+            return FakeBackend.generate(client,*args)
+        with patch.object(HTTPBackend,'probe',return_value={'fixture':True}) as probe,patch.object(HTTPBackend,'generate',generate),patch('sqwdreamer.engine.time.sleep') as wait:
+            reply=engine.request(0,'solver',canonical({'question':'What is 2 + 3?'}))
+        self.assertEqual(reply['finish_reason'],'stop');self.assertEqual(probe.call_count,2)
+        wait.assert_called_once_with(10)
+
+    def test_large_ensemble_requires_explicit_policy_and_has_distinct_study_identity(self):
+        from sqwdreamer.study_runner import identifier
+        first=self.config({'branches':30,'selection':{'policy':'v3'}})
+        self.assertEqual(first['selection']['vote_fraction'],0.75)
+        second=self.config({'branches':40,'selection':{'policy':'v3'}})
+        self.assertNotEqual(identifier(first),identifier(second))
+        self.assertEqual(self.config({'purpose':'observation','branches':100})['branches'],100)
+        with self.assertRaisesRegex(ValueError,'four branches'):self.config({'branches':30})
+        with self.assertRaisesRegex(ValueError,'vote_fraction'):self.config({'branches':30,'selection':{'policy':'v3','vote_fraction':0.5}})
+
     def test_unsupported_store_is_rejected_before_schema_or_journal_mutation(self):
         import sqlite3
         root=self.root/'foreign';root.mkdir();path=root/'state.sqlite'
@@ -567,6 +592,20 @@ class ApprovalTests(Workspace):
 
 
 class SelectionTests(unittest.TestCase):
+    def test_large_ensemble_requires_vote_share_and_distinct_solution_texts(self):
+        from sqwdreamer.selection import leading
+        q={'question':'Compute 1 + 2.','answer_kind':'integer'}
+        rows=[{'finish_reason':'stop','solution':{'answer':'3' if i<23 else '4','derivation':('correct-'+str(i%3)) if i<23 else 'wrong-'+str(i)}} for i in range(30)]
+        self.assertEqual(leading(q,rows,3,0.75)[0],'3')
+        result=decide(q,rows,3,{'preserved':True,'question':'Find the sum of one and two.'},{'answer':'3'},
+                      {'0':{'verdict':'pass','severity':'none','objection':''}},{'verdict':'pass','severity':'none','objection':''},0.75)
+        self.assertEqual(result['selected'],0);self.assertEqual(result['vote_counts'],{'3':23,'4':7})
+        result=selector_diagnostics([{'solutions':rows,'decision':result}],[{'answer_kind':'integer','answer':'3'}],30)
+        self.assertEqual(result['branch_correct'],23);self.assertEqual(result['branch_slots'],30)
+        rows[22]['finish_reason']='length'
+        self.assertIsNone(leading(q,rows,3,0.75)[0])
+        self.assertIsNone(leading(q,[rows[0]]*30,3,0.75)[0])
+
     def test_engineering_diagnostic_keys_have_exact_physical_arithmetic(self):
         from fractions import Fraction
         root=Path(__file__).parent/'fixtures'
@@ -640,6 +679,28 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_thirty_candidate_collection_resumes_after_partial_batch_without_repeating_answers(self):
+        engine=self.engine({'episodes':1,'branches':30,'selection':{'policy':'v3'}})
+        original=FakeBackend.generate;solvers=0
+        def generate(client,role,*args):
+            nonlocal solvers
+            if role=='solver':
+                solvers+=1
+                if solvers==8:raise KeyboardInterrupt
+            return original(client,role,*args)
+        with patch.object(FakeBackend,'generate',generate):
+            with self.assertRaises(KeyboardInterrupt):engine.collect()
+        saved={row['key'] for row in engine.store.db.execute("SELECT key FROM requests WHERE role='solver' AND status='done'")}
+        self.assertEqual(len(saved),7)
+        Engine(engine.store,engine.rid).collect()
+        complete={row['key'] for row in engine.store.db.execute("SELECT key FROM requests WHERE role='solver' AND status='done'")}
+        self.assertEqual(len(complete),30);self.assertTrue(saved<=complete)
+        episode=engine.store.episode(engine.rid,0)
+        self.assertEqual(len(episode['solutions']),30)
+        self.assertEqual(episode['decision']['policy'],'v3')
+        self.assertEqual(sum(episode['decision']['vote_counts'].values()),30)
+        self.assertIsNotNone(episode['decision']['selected'])
+
     def test_worker_stop_waits_through_identity_transition_without_another_signal(self):
         from sqwdreamer.workers import stop
         state=self.root/'owner';state.mkdir()

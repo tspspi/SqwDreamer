@@ -200,7 +200,8 @@ def main(argv=None):
                     values=[]
                     for ep in store.episodes(args.run):
                         if ep.get('question') and ep.get('solutions'):
-                            values.append({'episode':ep['number'],'decision':decide(ep['question'],ep['solutions'],engine.cfg['selection']['support'],ep.get('reformulation'),ep.get('blind'),ep.get('critics',{}),ep.get('reformulation_review'))})
+                            fraction=engine.cfg['selection'].get('vote_fraction') if engine.cfg['selection']['policy']=='v3' else None
+                            values.append({'episode':ep['number'],'decision':decide(ep['question'],ep['solutions'],engine.cfg['selection']['support'],ep.get('reformulation'),ep.get('blind'),ep.get('critics',{}),ep.get('reformulation_review'),fraction)})
                     store.payload(args.run,'replayed-selection.json',values)
                     result=values
                 elif args.command=='annotate':result=reporting.annotate(store,args.run,args.episode,args.author,args.rubric,json.loads(args.labels),args.note)

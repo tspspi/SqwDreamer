@@ -65,6 +65,7 @@ class Window:
         for pid,args in processes():
             if pid==os.getpid():continue
             native=Path(args.split()[0]).name.startswith('streamyqwen-') or '-m sqwdreamer.native ' in args
+            native=native or any('-m sqwdreamer '+command+' ' in args for command in ('run','study-run','resume','reevaluate'))
             if native and any(str(Path(root).resolve()) in args for root in self.plan['native_roots']):result.append(pid)
         return result
 

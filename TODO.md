@@ -10,12 +10,14 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 98 local tests
+Status reconciled against the implementation on 8 December 2026: 103 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.
 
 - [x] Implement and test observation-study scheduling, independent strands, resume and extension with larger future batches/additional iterations, without repeating completed slots.
+- [x] Add configurable larger ensembles and an explicit v3 vote-share/distinct-text policy; test a 30-candidate interrupted batch resuming without repeating saved answers and correct diagnostic denominators beyond four candidates.
+- [x] Add a persistent sampling-only supervisor with bounded allocation, recorded process identity, progress heartbeat and periodic data-only snapshots; exercise its subprocess/final-snapshot path with a 30-candidate simulation. Native operation remains a separate qualification.
 - [x] Implement and test explicit renewed time allocations while preserving historical run configuration and charged budgets.
 - [x] Implement and test cumulative LoRA dataset refit with prior-batch hashes, deduplication and strand isolation; distinguish it from optimizer continuation.
 - [x] Test read-only inspection/search while the coordinator holds its writer lock.

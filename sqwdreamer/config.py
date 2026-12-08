@@ -14,8 +14,8 @@ DEFAULTS = {
                 "supplied_offset": 0, "supplied_round_stride": 0},
     "sampling": {"temperature": 0.8, "top_p": 0.95},
     "limits": {"generated_tokens": 1000000, "evaluation_tokens": 300000, "wall_seconds": 86400,
-               "disk_bytes": 20000000000, "timeout_seconds": 600, "max_attempts": 2},
-    "selection": {"support": 3, "policy": "v2", "control_repairs": 1, "review_all": False},
+               "disk_bytes": 20000000000, "timeout_seconds": 600, "max_attempts": 2, "retry_delay_seconds": 1},
+    "selection": {"support": 3, "policy": "v2", "control_repairs": 1, "review_all": False, "vote_fraction": None},
     "training": {"mode": "lora", "target": "final_with_derivation", "min_examples": 16,
                  "max_supervised_tokens": 32768, "recipe": {}, "label_inspector": None, "require_mask_audit": True},
     "evaluation": {"suite": None, "quarantine": None, "decision": "report_only", "max_tokens": 1024, "source_run": None,
@@ -63,10 +63,20 @@ def load(path):
         raise ValueError('evaluation.source_run requires a run ID')
     if (cfg['purpose']=='evaluation')!=(source is not None):
         raise ValueError('evaluation-only runs require an explicit source update')
-    if cfg["branches"] != 4 or not 1 <= cfg["selection"]["support"] <= 4:
-        raise ValueError("v1 uses four branches and support in 1..4")
-    if cfg["selection"]["policy"] != "v2" or cfg["selection"]["control_repairs"] not in (0, 1):
+    if cfg['branches']>1024:raise ValueError('branches must be in 1..1024')
+    support=cfg['selection']['support']
+    if type(support) is not int or not 1<=support<=(1024 if cfg['purpose']=='observation' else cfg['branches']):
+        raise ValueError('selection support must lie within the candidate count')
+    if cfg['purpose']!='observation' and cfg['selection']['policy']=='v2' and cfg['branches']!=4:
+        raise ValueError('four-candidate v2 policy requires four branches; select v3 for larger ensembles')
+    if cfg["selection"]["policy"] not in ('v2','v3') or cfg["selection"]["control_repairs"] not in (0, 1):
         raise ValueError("unsupported selection policy or repair count")
+    fraction=cfg['selection']['vote_fraction']
+    if cfg['selection']['policy']=='v3':
+        if fraction is None:fraction=cfg['selection']['vote_fraction']=0.75
+        if type(fraction) not in (int,float) or not math.isfinite(fraction) or not 0.5<fraction<=1:
+            raise ValueError('v3 vote_fraction must lie in (0.5,1]')
+    elif fraction is not None:raise ValueError('vote_fraction requires the v3 policy')
     if type(cfg['selection']['review_all']) is not bool:raise ValueError('review_all must be boolean')
     if cfg["training"]["mode"] not in ("lora", "ara", "full"):
         raise ValueError("unknown native training mode")
