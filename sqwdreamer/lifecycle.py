@@ -45,6 +45,7 @@ def prepare_evaluation(engine,roles=('parent','candidate')):
                 state=role_root/f'state-{number}'
         atomic(pointer,{'path':str(state)})
         selected_options=options if role=='candidate' else (model.get('lora_options') if role=='parent' else None)
+        store.payload(rid,'evaluation-worker-launch.json',{'owners':owners+[{'state':str(state),'pending':True}]})
         owner=workers.start(native['binary'],native_config,state,60,selected_options)
         owners.append(owner)
         store.payload(rid,'evaluation-worker-launch.json',{'owners':owners})
@@ -66,6 +67,10 @@ def close_evaluation(engine,receipt):
     outcomes=[]
     for owner in reversed(receipt['owners']):
         try:
+            state=Path(owner['state'])
+            if owner.get('pending') and not (state/'owner.json').exists() and not (state/'launch-intent.json').exists():
+                outcomes.append({'stopped':True,'state':str(state),'never_started':True})
+                continue
             outcomes.append(workers.stop(owner['state']))
         except (OSError,ValueError,RuntimeError) as error:
             outcomes.append({'stopped':False,'state':owner['state'],'error':str(error)})

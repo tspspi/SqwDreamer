@@ -38,6 +38,13 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_storage_cannot_write_into_or_contain_an_immutable_package(self):
+        package=self.root/'immutable';package.mkdir()
+        marker=package/'original';marker.write_text('unchanged')
+        for storage in (package,package/'runs',self.root):
+            with self.subTest(storage=storage),self.assertRaisesRegex(ValueError,'disjoint'):
+                self.config({'storage':str(storage),'models':{'fixture':{'model':'fixture','fingerprint':'fixture-v1','package':str(package)}}})
+        self.assertEqual(list(package.iterdir()),[marker])
     def test_native_mask_rejects_unshifted_or_unterminated_targets(self):
         from sqwdreamer.native import verify_label_audit
         audit={'operation':'labels','input_tokens':5,'input_ids':[10,11,12,13,14],
@@ -158,6 +165,112 @@ class ConfigTests(Workspace):
         self.assertEqual(expected,{i:seed(1,'solver',i) for i in reversed(range(20))})
 
 
+class ApprovalTests(Workspace):
+    def test_questions_are_unlabelled_pinned_and_quarantined(self):
+        questions=self.root/'approval.jsonl'
+        atomic(questions,canonical({'question':'What is 4 + 8?'})+'\n',raw=True)
+        cfg=self.config({'evaluation':{'approval_questions':str(questions)}})
+        self.assertIn(str(questions),cfg['_input_hashes'])
+        atomic(questions,canonical({'question':'What is 4 + 8?','answer':'12'})+'\n',raw=True)
+        with self.assertRaises(ValueError):verify_inputs(cfg)
+        with self.assertRaisesRegex(ValueError,'without answer labels'):
+            self.config({'evaluation':{'approval_questions':str(questions)}})
+
+    def test_model_votes_are_budgeted_and_do_not_see_labels(self):
+        from sqwdreamer.approval import assess,advance
+        engine=self.engine({'evaluation':{'decision':'self_approval','approval_repeats':2}})
+        pair={'id':'one','question':'What is 4 + 8?','answer':'DO_NOT_LEAK',
+              'parent_prediction':{'answer':'11'},'candidate_prediction':{'answer':'12'}}
+        result=assess(engine,{'pairs':[pair]})
+        self.assertTrue(result['approved']);self.assertTrue(result['simulated'])
+        self.assertEqual(result['passed'],2)
+        self.assertGreater(engine.store.run(engine.rid)['eval_used'],0)
+        self.assertEqual(engine.store.run(engine.rid)['used'],0)
+        for row in engine.store.db.execute('SELECT prompt FROM requests WHERE run_id=?',(engine.rid,)):
+            self.assertNotIn('DO_NOT_LEAK',row['prompt'])
+            self.assertEqual(set(json.loads(row['prompt'])),{'question','parent_response','candidate_response','rubric'})
+        self.assertFalse(advance(engine,result)['experimental_advanced'])
+        summary=reporting.summarize(engine.store,engine.rid)
+        self.assertEqual(summary['self_assessment']['approval_rate'],1)
+        self.assertIsNone(summary['self_assessment']['independent_improvement'])
+        before=engine.store.db.execute('SELECT count(*) FROM attempts').fetchone()[0]
+        self.assertEqual(assess(engine,{'pairs':[pair]}),result)
+        self.assertEqual(engine.store.db.execute('SELECT count(*) FROM attempts').fetchone()[0],before)
+
+    def test_incomplete_pairs_and_uncertain_votes_cannot_pass_threshold(self):
+        from sqwdreamer.approval import assess
+        engine=self.engine({'evaluation':{'decision':'self_approval'}})
+        pair={'id':0,'question':'Compute 4 + 8.','parent_prediction':{'answer':'12'},'candidate_prediction':{'answer':'12'}}
+        with patch.object(engine,'control',return_value={'verdict':'uncertain','severity':'none','objection':'tie'}):
+            self.assertFalse(assess(engine,{'pairs':[pair]})['approved'])
+        with patch.object(engine,'control') as calls:
+            value=assess(engine,{'pairs':[dict(pair,candidate_prediction=None)]})
+        calls.assert_not_called();self.assertFalse(value['complete']);self.assertFalse(value['approved'])
+        self.assertIsNone(value['independent_improvement'])
+
+    def test_candidate_can_judge_its_outputs_with_a_pinned_owned_reference(self):
+        from sqwdreamer.approval import assess,policy
+        engine=self.engine({'evaluation':{'decision':'self_approval','approval_source':'candidate'},
+                            'training':{'recipe':{'candidate_server':{'binary':'native-serve','config':'native-config.json'}}}})
+        before=json.loads(canonical(engine.cfg));expected=digest(policy(engine.cfg))
+        receipt={'references':{'candidate':{'url':'http://localhost:12345','model':'candidate','fingerprint':'immutable-candidate-fixture'}},'owners':[]}
+        pair={'id':0,'question':'What is 4 + 8?','parent_prediction':{'answer':'11'},'candidate_prediction':{'answer':'12'}}
+        with (patch('sqwdreamer.lifecycle.prepare_evaluation',return_value=receipt) as prepare,
+              patch('sqwdreamer.lifecycle.close_evaluation') as cleanup,
+              patch.object(HTTPBackend,'probe',return_value={'fixture':True}),patch.object(HTTPBackend,'generate',FakeBackend.generate)):
+            result=assess(engine,{'pairs':[pair]})
+        self.assertEqual(result['bound_approval_model'],'immutable-candidate-fixture')
+        self.assertEqual(result['policy_hash'],expected)
+        self.assertEqual(engine.cfg,before)
+        self.assertEqual(prepare.call_args.kwargs['roles'],('candidate',))
+        cleanup.assert_called_once()
+
+    def test_explicit_self_approval_has_distinct_study_identity(self):
+        from sqwdreamer.study_runner import identifier
+        baseline=self.config()
+        experimental=self.config({'evaluation':{'decision':'self_approval'}})
+        self.assertNotEqual(identifier(baseline),identifier(experimental))
+        changed=self.config({'evaluation':{'decision':'self_approval','approval_threshold':0.2}})
+        self.assertNotEqual(identifier(experimental),identifier(changed))
+
+    def test_experimental_pointer_is_idempotent_stale_checked_and_keeps_stable(self):
+        from sqwdreamer.approval import policy,advance
+        engine=self.engine({'evaluation':{'decision':'self_approval'}})
+        engine.cfg['backend']='http'  # Unit protocol fixture; no real inference or model files.
+        assessment={'approved':True,'simulated':False,'policy_hash':digest(policy(engine.cfg))}
+        engine.store.payload(engine.rid,'self-approval.json',assessment)
+        engine.store.payload(engine.rid,'training.json',{'native_job_completed':True,'simulated':False})
+        engine.store.payload(engine.rid,'evaluation.json',{'cold_reload_verified':True})
+        asset=self.root/'opaque-fixture';asset.write_text('authored pointer protocol fixture')
+        reference={'run':engine.rid,'fingerprint':'candidate-v1','files':{str(asset):file_hash(asset)},'options':'fixture-only'}
+        with engine.store.db:engine.store.db.execute('INSERT INTO meta VALUES(?,?)',('stable:fixture',canonical({'fingerprint':'original'})))
+        with patch('sqwdreamer.study_runner.candidate',return_value=reference):
+            first=advance(engine,assessment);second=advance(engine,assessment)
+        self.assertTrue(first['experimental_advanced']);self.assertTrue(second['idempotent'])
+        self.assertEqual(engine.store.db.execute("SELECT value FROM meta WHERE key='stable:fixture'").fetchone()[0],canonical({'fingerprint':'original'}))
+        child=self.engine({'generation':1,'evaluation':{'decision':'self_approval'},
+                           'models':{'fixture':{'model':'fixture','fingerprint':'fixture-v1'},
+                                     'parent':{'model':'fixture','fingerprint':'wrong-parent','base_fingerprint':'fixture-v1'}},
+                           'roles':{'solver':{'model':'parent'}}})
+        child.cfg['backend']='http'
+        child_assessment=dict(assessment,policy_hash=digest(policy(child.cfg)))
+        self.assertEqual(child_assessment['policy_hash'],assessment['policy_hash'])
+        child.store.payload(child.rid,'self-approval.json',child_assessment)
+        child.store.payload(child.rid,'training.json',{'native_job_completed':True,'simulated':False})
+        child.store.payload(child.rid,'evaluation.json',{'cold_reload_verified':True})
+        with patch('sqwdreamer.study_runner.candidate',return_value=dict(reference,run=child.rid,fingerprint='candidate-v2')):
+            with self.assertRaisesRegex(Halt,'stale experimental parent'):
+                advance(child,child_assessment)
+        engine.cfg['generation']=2
+        with patch('sqwdreamer.study_runner.candidate',return_value=dict(reference,run='other-run')):
+            with self.assertRaisesRegex(Halt,'changed for an already recorded run'):
+                advance(engine,assessment)
+        asset.write_text('tampered')
+        with patch('sqwdreamer.study_runner.candidate',return_value=reference):
+            with self.assertRaisesRegex(Halt,'verified native artifacts'):
+                advance(engine,assessment)
+
+
 class SelectionTests(unittest.TestCase):
     def test_authored_diagnostic_keys_have_independent_exact_checks(self):
         from fractions import Fraction
@@ -220,6 +333,20 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_native_output_parent_exists_and_cannot_alias_model(self):
+        from sqwdreamer.native import prepare_output
+        engine=self.engine()
+        package=self.root/'immutable';package.mkdir()
+        marker=package/'original';marker.write_text('unchanged')
+        output=prepare_output(engine.store,engine.rid,package)
+        self.assertTrue(output.is_dir())
+        output.rmdir()
+        output.symlink_to(package,target_is_directory=True)
+        with self.assertRaisesRegex(Halt,'aliases'):
+            prepare_output(engine.store,engine.rid,package)
+        self.assertEqual(list(package.iterdir()),[marker])
+        self.assertEqual(marker.read_text(),'unchanged')
+
     def test_copied_reformulation_gets_one_explicit_repair(self):
         engine=self.engine()
         question='What is 4 + 8?'
@@ -564,6 +691,34 @@ with patch('sqwdreamer.config.implementation',return_value='different-version'):
 
 
 class ReportTests(Workspace):
+    def test_unlabelled_assessment_does_not_invent_independent_scores(self):
+        from sqwdreamer.evaluation import evaluate
+        questions=self.root/'assessment.jsonl'
+        questions.write_text(canonical({'question':'What is 2 + 3?'})+'\n')
+        engine=self.engine({'evaluation':{'decision':'self_approval','approval_questions':str(questions),'max_tokens':64,'bootstrap_draws':100},
+                            'training':{'recipe':{'candidate_server':{'binary':'native-serve','config':'native-config.json'}}}})
+        receipt={'references':{name:{'url':'http://localhost:12345','model':name,'fingerprint':name+'-fixture'} for name in ('parent','candidate','original')},'owners':[]}
+        with (patch('sqwdreamer.lifecycle.prepare_evaluation',return_value=receipt),patch('sqwdreamer.lifecycle.close_evaluation'),
+              patch.object(HTTPBackend,'probe',return_value={'fixture':True}),patch.object(HTTPBackend,'generate',FakeBackend.generate)):
+            result=evaluate(engine)
+        self.assertFalse(result['independently_scored'])
+        self.assertIsNone(result['gain']);self.assertIsNone(result['interval'])
+        self.assertIsNone(result['pairs'][0]['candidate'])
+        self.assertEqual(result['pairs'][0]['candidate_prediction']['answer'],'5')
+        self.assertNotIn('candidate_vs_original',result)
+
+    def test_preflight_failure_cleanup_only_stops_recorded_owned_launches(self):
+        from sqwdreamer.lifecycle import close_evaluation
+        engine=self.engine()
+        state=self.root/'never-started';state.mkdir()
+        with patch('sqwdreamer.workers.stop') as stop:
+            close_evaluation(engine,{'owners':[{'state':str(state),'pending':True}]})
+        stop.assert_not_called()
+        atomic(state/'launch-intent.json',{'argv':['native-fixture']})
+        with patch('sqwdreamer.workers.stop',side_effect=RuntimeError('unknown owner')):
+            with self.assertRaisesRegex(Halt,'cleanup needs reconciliation'):
+                close_evaluation(engine,{'owners':[{'state':str(state),'pending':True}]})
+
     def test_managed_evaluation_uses_distinct_refs_and_restores_roles(self):
         from sqwdreamer.evaluation import evaluate
         suite=self.root/'suite.jsonl'
@@ -582,6 +737,7 @@ class ReportTests(Workspace):
         self.assertEqual(engine.cfg,original)
         self.assertEqual(cleanup.call_count,3)
         self.assertEqual(result['pairs'][0]['original'],1)
+        self.assertEqual(engine.store.db.execute("SELECT count(*) FROM requests WHERE role='reviewer'").fetchone()[0],0)
 
     def test_strand_drift_requires_replication_and_keeps_pairs(self):
         rows=[]

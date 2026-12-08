@@ -15,3 +15,7 @@ This tiny public bank tests plumbing and obvious failures. It is not a sealed
 benchmark, an estimate of general reasoning ability or a qualification suite
 for promotion. Do not use it as training data or tune selection thresholds to
 its results.
+
+`approval-questions.jsonl` contains separately authored, unlabelled examples for
+the opt-in approval policy. It supplies no accuracy oracle and is excluded from
+training discovery when configured as `evaluation.approval_questions`.

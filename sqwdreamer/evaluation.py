@@ -3,7 +3,7 @@ import random
 from collections import defaultdict
 from pathlib import Path
 from .selection import normalize
-from .util import digest, seed
+from .util import digest, seed, strict_json
 
 
 def paired(items,draws=10000,random_seed=1):
@@ -81,7 +81,7 @@ def diagnose(engine,labels_path):
 
 def evaluate(engine):
     cfg,store,rid=engine.cfg,engine.store,engine.rid
-    suite=cfg['evaluation']['suite']
+    suite=cfg['evaluation']['suite'] or (cfg['evaluation'].get('approval_questions') if cfg['evaluation']['decision']=='self_approval' else None)
     if not suite:
         result={'independent_improvement':None,'reason':'no independent suite configured','simulated':cfg['backend']=='fake'}
         store.payload(rid,'evaluation.json',result)
@@ -95,8 +95,9 @@ def evaluate(engine):
     # Existing services remain untouched; managed references belong to isolated owned processes.
     from .backend import HTTPBackend
     from .lifecycle import prepare_evaluation,close_evaluation
-    labels=[json.loads(line) for line in Path(suite).read_text().splitlines() if line.strip()]
-    results=[{'id':item.get('id',number),'domain':item.get('domain','unknown'),'family':item.get('family',str(number))} for number,item in enumerate(labels)]
+    labels=[strict_json(line) for line in Path(suite).read_text().splitlines() if line.strip()]
+    scored=all('answer' in item and 'answer_kind' in item for item in labels)
+    results=[{'id':item.get('id',number),'question':item['question'],'domain':item.get('domain','unknown'),'family':item.get('family',str(number))} for number,item in enumerate(labels)]
     references={}
     original_model=cfg['roles']['blind_solver']['model']
     original_cap=cfg['roles']['blind_solver']['max_tokens']
@@ -135,10 +136,13 @@ def evaluate(engine):
                     results[number][name+'_metadata']={'finish_reason':reply['finish_reason'],'generated_tokens':reply['generated_tokens'],
                                                        'request_key':reply['request_key'],'seconds':reply['seconds']}
                     try:
-                        final=json.loads(reply['final'])
-                        results[number][name]=int(reply['finish_reason']=='stop' and normalize(final['answer'],item['answer_kind'])==normalize(item['answer'],item['answer_kind']))
+                        final=strict_json(reply['final'])
+                        if not isinstance(final,dict) or 'answer' not in final:raise ValueError('invalid prediction')
+                        results[number][name+'_prediction']=final if reply['finish_reason']=='stop' else None
+                        results[number][name]=int(reply['finish_reason']=='stop' and normalize(final['answer'],item['answer_kind'])==normalize(item['answer'],item['answer_kind'])) if scored else None
                     except (ValueError,KeyError,TypeError,ZeroDivisionError):
-                        results[number][name]=0
+                        results[number][name]=0 if scored else None
+                        results[number][name+'_prediction']=None
                         results[number][name+'_metadata']['invalid_answer']=True
             finally:
                 if managed:close_evaluation(engine,managed)
@@ -149,10 +153,10 @@ def evaluate(engine):
         else:cfg['roles']['blind_solver']['instruction']=original_instruction
         for name in (candidate_name,parent_model,original_name):
             cfg['models'].pop(name,None);engine.clients.pop(name,None)
-    result=paired(results,cfg['evaluation']['bootstrap_draws'],seed(cfg['master_seed'],'evaluation'))
+    result=paired(results,cfg['evaluation']['bootstrap_draws'],seed(cfg['master_seed'],'evaluation')) if scored else {'items':len(results),'gain':None,'interval':None,'independent_improvement':None,'reason':'unlabelled self-approval assessment; no independent accuracy scores'}
     result.update(pairs=results,suite_hash=digest(labels),cold_endpoint_contacted=True,automatic_promotion=False,
-                  cold_reload_verified=managed_mode,references=references)
-    if managed_mode:
+                  cold_reload_verified=managed_mode,references=references,independently_scored=scored)
+    if managed_mode and scored:
         result['candidate_vs_original']=paired([dict(row,parent=row['original']) for row in results],cfg['evaluation']['bootstrap_draws'],seed(cfg['master_seed'],'original-evaluation'))
     store.payload(rid,'evaluation.json',result)
     store.state(rid,'evaluated')

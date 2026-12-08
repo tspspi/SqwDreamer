@@ -85,7 +85,7 @@ def summarize(store,rid):
     for row in store.db.execute("SELECT a.reply FROM attempts a JOIN requests r ON a.request_key=r.key WHERE r.run_id=? AND r.bucket='collection' AND a.status='done'",(rid,)):
         value=json.loads(row[0]) if row[0] else {}
         if type(value.get('generated_tokens')) is int:known+=value['generated_tokens']
-    return {'run':rid,'experiment':cfg['experiment'],'generation':cfg['generation'],'variant':source.get('variant',source['model']),
+    result={'run':rid,'experiment':cfg['experiment'],'generation':cfg['generation'],'variant':source.get('variant',source['model']),
             'model_fingerprint':source['fingerprint'],'status':run['status'],'stage':run['stage'],'reason':run['reason'],
             'episodes':len(episodes),'accepted':accepted,'acceptance_rate':accepted/len(episodes) if episodes else None,
             'generated_tokens':known,'charged_generation_tokens':run['used'],'unknown_generation_charge':run['used']-known,
@@ -97,6 +97,14 @@ def summarize(store,rid):
             'family':cfg.get('study',{}).get('family','topic_learning'),'purpose':cfg.get('purpose','learning'),
             'class':cfg.get('study',{}).get('class','guided_learning'),
             'topic_scope':'proposer-supplied domain labels; not independently validated taxonomy'}
+    for filename,key,fields in (
+            ('self-approval.json','self_assessment',('approved','approval_rate','passed','total','complete','policy_hash','bound_approval_model','simulated','independent_improvement')),
+            ('evaluation.json','evaluation',('items','gain','interval','independently_scored','cold_reload_verified')),
+            ('decision.json','decision',('policy','promoted','experimental_approved','experimental_advanced','self_assessed_improvement','independent_improvement','reason','experimental_reason'))):
+        if (store.root/rid/filename).is_file():
+            value=store.read(rid,filename)
+            result[key]={field:value.get(field) for field in fields}
+    return result
 
 
 def browse(store,rid,output):

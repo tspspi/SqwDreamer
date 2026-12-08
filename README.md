@@ -122,8 +122,9 @@ actual `--lora-options` through SQW. It verifies ownership, records cold-load
 receipts, and stops its workers after each pass. The template must reserve two
 adjacent unused ports. A resource-guard stop remains a failed/incomplete evaluation;
 it never becomes a positive promotion decision. Shared endpoints are untouched.
-`--self-approval` records the selected policy, but autonomous self-approved lineage
-advancement is not yet implemented. Full training currently refuses explicitly.
+`--self-approval` enables recorded model judgments and a separate experimental
+reference; native self-approved multi-round execution remains unqualified.
+Full training currently refuses explicitly.
 Resource discovery supplies host RAM reserves and GPU inventory; a GPU inventory
 is not qualification of native execution or complete training fit.
 
@@ -138,6 +139,25 @@ For a small training-ineligible diagnostic, adapt
 run `diagnose --storage STORAGE --run RUN_ID --labels tests/fixtures/selector-labels.jsonl`.
 The [authored fixture bank](tests/fixtures/README.md) has independently checkable
 answers and is only a pipeline test, not a promotion benchmark.
+
+For the optional model-approval experiment, adapt
+`profiles/self-approval.example.json`. Supply `evaluation.approval_questions` as
+question-only JSONL, or supply an independently labelled `evaluation.suite`.
+Questions are kept out of training discovery by the same exact-match quarantine.
+The reviewer never receives answer labels. Without labels, accuracy and measured
+improvement remain unknown. `approval_threshold`, `approval_repeats`,
+`approval_rubric` and the `reviewer` role's model/sampling settings are configurable.
+
+`approval_source` selects the configured reviewer endpoint or an owned cold
+`parent`, `candidate` or `original` worker. The latter choices need a native
+`candidate_server` recipe. Candidate self-judgment records its bound immutable
+identity separately from the fixed policy. Every vote and request is retained;
+truncated predictions or unavailable judgments cannot satisfy the approval gate.
+Native artifact verification and cold reload precede experimental advancement.
+The pointer is isolated from Stable, checks its parent, and recovers idempotently.
+An unapproved strand stops; other strands can continue. Multiple approved rounds
+require `study.policy: "self_approval"` and explicit cumulative refit. This feature
+has local protocol tests; it is not evidence that model approval predicts gains.
 
 ## Independent strands and guided discovery
 

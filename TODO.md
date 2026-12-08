@@ -10,7 +10,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 51 local tests
+Status reconciled against the implementation on 8 December 2026: 61 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.
@@ -27,6 +27,8 @@ runs do not establish native model quality or hardware capacity.
 - [x] Requalify the corrected training/chat serialization and native causal-mask/EOS audit on the actual native loader for both variants (one authored fixture each; not an audit of every generated row).
 - [x] Reject unchanged reformulations and require a separate fresh-context equivalence review before blind solving; record selector policy v2 and all review evidence.
 - [x] Give copied reformulations one explicitly bounded wording-repair attempt and skip solution-critic calls after failed blind checks; retain the rejected attempt and its reason.
+- [x] Verify a real replay passes distinct reformulation, equivalence review and blind solving; retain the subsequent native path failure separately.
+- [x] Create the owned output parent required by SQW's native path contract, and reject output aliases or run storage overlapping immutable packages.
 - [x] Run a bounded real independent selector diagnostic on the abliterated endpoint with label-separated authored questions, sealed predictions and full failure evidence; this small check does not qualify selector accuracy.
 - [ ] Resolve the observed unchanged-reformulation rejection and qualify accepted selections on a broader independent diagnostic before scaling useful-topic learning.
 - [ ] Compare observed arithmetic failures across matched resident-GPU and isolated-CPU inference before attributing them to model behavior or scaling training collection; preserve failed collection without lowering thresholds.
@@ -187,8 +189,9 @@ receipts; an unavailable mode fails explicitly without substitution.
 - [ ] Implement explicit continuation policies, bounded rounds and predeclared automatic-promotion gates with retention/integrity checks.
 - [ ] Allocate fresh qualification partitions and multiple-decision error budgets before automatic promotion.
 - [ ] Add isolated fixed-lineage research mode for neutral candidates while preserving Stable.
-- [ ] Implement `--self-approval` / `evaluation.decision=self_approval` with configurable approval model, rubric, sampling, assessment questions and threshold.
-- [ ] Allow self-approval to advance a separate experimental lineage; persist raw judgments, claimed gains and policy identity without overwriting independently qualified Stable.
+- [x] Implement `--self-approval` / `evaluation.decision=self_approval` with configurable approval model/source, rubric, sampling, unlabelled assessment questions and threshold; local tests distinguish policy identity from bound candidate identity.
+- [x] Implement separate self-approved experimental references with raw judgments, policy/assessment hashes, idempotent recovery and stale-parent checks; local protocol tests verify Stable remains unchanged.
+- [ ] Qualify native self-approval assessment, rejection and approved multi-round handoff; local protocol tests do not establish native operation or prediction of real gains.
 - [ ] Compare self-approval decisions with fixed-lineage/independently gated runs and optional independent scores; support inspection/reporting without labels.
 - [ ] Compare standard versus abliterated 35B on matched questions/conditions and separately on autonomous discovery.
 - [ ] Qualify a separate unfiltered concept-free observation track (neutral raw/chat continuation), retaining every response and excluding it from training; compare content, refusals and moral framing across variants.
@@ -214,7 +217,7 @@ receipts; an unavailable mode fails explicitly without substitution.
 - [ ] Test split/ancestry exclusion, replay caps and model/binding changes invalidating cached artifacts.
 - [ ] Inject crashes during requests, after export, during training, after checkpoint write and after decision before archive publication.
 - [ ] Test unknown liveness, stale leases, budget reconciliation, idempotent committed results and stale concurrent promotion rejection.
-- [ ] Test self-approval default-off behavior, reproducible recorded decisions, resume policy identity, experimental lineage isolation and unknown independent improvement when unscored.
+- [x] Test self-approval default-off behavior, cached reproducible judgments, policy identity, experimental lineage isolation, stale parents, simulation exclusion and unknown independent improvement when unscored; native crash/qualification tests remain open.
 - [ ] Test wrong variants/adapters/cache, failed reload, unavailable GPU, supported CPU fallback and GPU-required full-training refusal.
 - [ ] Test memory/disk exhaustion without silent context/model/objective changes or interference with unrelated jobs.
 - [ ] Run deterministic simulated positive/negative/inconclusive end-to-end cases, then real native cases labelled separately.

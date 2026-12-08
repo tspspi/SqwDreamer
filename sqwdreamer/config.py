@@ -18,7 +18,9 @@ DEFAULTS = {
     "training": {"mode": "lora", "target": "final_with_derivation", "min_examples": 16,
                  "max_supervised_tokens": 32768, "recipe": {}, "label_inspector": None, "require_mask_audit": True},
     "evaluation": {"suite": None, "quarantine": None, "decision": "report_only", "max_tokens": 1024,
-                   "approval_threshold": 0.8, "minimum_gain": 0.01, "bootstrap_draws": 10000},
+                   "approval_threshold": 0.8, "approval_questions": None, "approval_repeats": 1, "approval_source": "configured",
+                   "approval_rubric": "Approve only a clear improvement in correctness, valid reasoning and completeness over the parent. A tie or an unverifiable claim is uncertain.",
+                   "minimum_gain": 0.01, "bootstrap_draws": 10000},
     "execution": {"backend": "auto", "reserve_mib": 2048, "max_memory_mib": None},
     "review": {"rubric": "dream-content-v1", "dimensions": ["creative", "technical", "philosophical", "brutal", "moral", "amoral"]},
     "study": {"family": "topic_learning", "class": "guided_learning", "strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}},
@@ -71,8 +73,14 @@ def load(path):
         value=cfg['sampling'][key]
         if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value<0 or (key=='top_p' and not 0<value<=1):
             raise ValueError('invalid sampling.'+key)
-    if not 0<=cfg['evaluation']['approval_threshold']<=1 or type(cfg['evaluation']['bootstrap_draws']) is not int or cfg['evaluation']['bootstrap_draws']<100:
+    threshold=cfg['evaluation']['approval_threshold']
+    if isinstance(threshold,bool) or not isinstance(threshold,(int,float)) or not math.isfinite(threshold) or not 0<=threshold<=1 or type(cfg['evaluation']['bootstrap_draws']) is not int or cfg['evaluation']['bootstrap_draws']<100:
         raise ValueError('invalid evaluation threshold/bootstrap settings')
+    if type(cfg['evaluation']['approval_repeats']) is not int or not 1<=cfg['evaluation']['approval_repeats']<=32:
+        raise ValueError('approval_repeats must be in 1..32')
+    rubric=cfg['evaluation']['approval_rubric']
+    if not isinstance(rubric,str) or not rubric.strip() or len(rubric)>16384:raise ValueError('invalid approval_rubric')
+    if cfg['evaluation']['approval_source'] not in ('configured','parent','candidate','original'):raise ValueError('invalid approval_source')
     for name in ("min_examples", "max_supervised_tokens"):
         if type(cfg["training"][name]) is not int or cfg["training"][name] < 1:
             raise ValueError("training." + name + " must be positive")
@@ -111,6 +119,10 @@ def load(path):
         for key in ("bearer_token_file", "package", "lora_options"):
             if model.get(key):
                 model[key] = str((path.parent / model[key]).resolve())
+        if model.get('package'):
+            package=Path(model['package']);storage=Path(cfg['storage'])
+            if package==storage or package in storage.parents or storage in package.parents:
+                raise ValueError('run storage and immutable model package trees must be disjoint')
         if model.get('metadata_files'):
             model['metadata_files']=[str((path.parent/p).resolve()) for p in model['metadata_files']]
     if not cfg["models"]:
@@ -172,7 +184,7 @@ def load(path):
         raise ValueError('unknown experiment class')
     if cfg['study']['class']=='bare_continuation' and cfg['roles']['solver'].get('input_mode')!='raw':
         raise ValueError('bare continuation requires completion API and a raw-configured worker')
-    if cfg['study']['policy'] not in ('report_only','fixed_lineage') or cfg['study']['continuation'] not in ('none','cumulative_refit'):
+    if cfg['study']['policy'] not in ('report_only','fixed_lineage','self_approval') or cfg['study']['continuation'] not in ('none','cumulative_refit'):
         raise ValueError('unsupported study policy or continuation semantics')
     if not isinstance(cfg['study']['cumulative_datasets'],list):raise ValueError('cumulative_datasets must be a list')
     for source in cfg['study']['cumulative_datasets']:
@@ -180,10 +192,14 @@ def load(path):
         for key in source:source[key]=str((path.parent/source[key]).resolve())
     if cfg['study']['cumulative_datasets'] and cfg['study']['continuation']!='cumulative_refit':
         raise ValueError('inherited data requires explicit cumulative_refit semantics')
-    for key in ("suite", "quarantine"):
+    for key in ("suite", "quarantine", "approval_questions"):
         if cfg["evaluation"][key]:
             cfg["evaluation"][key] = str((path.parent / cfg["evaluation"][key]).resolve())
-    inputs=[p for p in (cfg['evaluation']['suite'],cfg['evaluation']['quarantine'],cfg['seeding']['questions_file']) if p]
+    if cfg['evaluation']['approval_questions']:
+        rows=[strict_json(line) for line in Path(cfg['evaluation']['approval_questions']).read_text().splitlines() if line.strip()]
+        if not rows or len(rows)>512 or any(not isinstance(row,dict) or set(row)-{'question','id','domain','family'} or not isinstance(row.get('question'),str) or not row['question'].strip() or len(row['question'])>16384 for row in rows):
+            raise ValueError('approval_questions requires 1..512 question records without answer labels')
+    inputs=[p for p in (cfg['evaluation']['suite'],cfg['evaluation']['quarantine'],cfg['evaluation']['approval_questions'],cfg['seeding']['questions_file']) if p]
     inputs.extend(p for source in cfg['study']['cumulative_datasets'] for p in source.values())
     cfg['_input_hashes']={p:file_hash(p) for p in inputs}
     cfg['_implementation']=implementation()

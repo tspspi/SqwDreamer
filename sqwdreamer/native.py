@@ -34,6 +34,18 @@ def resources(execution):
             'gpu_qualified':False,'placement':'requires_native_capability_plan','host_platform':platform.system()}
 
 
+def prepare_output(store,rid,package):
+    root=(store.root/rid).resolve()
+    intended=root/'native-output'
+    output=intended.resolve()
+    package=Path(package).resolve()
+    if output!=intended or output==package or package in output.parents or output in package.parents:
+        raise Halt('native output aliases another location or overlaps the immutable package')
+    # SQW canonicalizes each output leaf's parent before creating its run/export.
+    output.mkdir(exist_ok=True)
+    return output
+
+
 def expand(argv, values):
     result = []
     for arg in argv:
@@ -189,9 +201,7 @@ def train(engine):
     package = Path(model.get('package','')).resolve()
     if not model.get('package') or not package.is_dir():
         raise Halt('native training requires a locally accessible immutable package')
-    output = store.root/rid/'native-output'
-    if output == package or package in output.parents or output in package.parents:
-        raise Halt('model and training output paths overlap')
+    output = prepare_output(store,rid,package)
     frozen_path=store.root/rid/'native-plan.json'
     info = json.loads(frozen_path.read_text())['resources'] if frozen_path.exists() else resources(cfg['execution'])
     store.payload(rid,'resources.json',info)

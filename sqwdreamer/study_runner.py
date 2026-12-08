@@ -11,10 +11,14 @@ from .config import load
 
 
 def identifier(cfg):
-    return digest([cfg['experiment'],cfg['master_seed'],cfg['backend'],cfg['purpose'],cfg['study']['family'],cfg['study']['class'],
+    base=digest([cfg['experiment'],cfg['master_seed'],cfg['backend'],cfg['purpose'],cfg['study']['family'],cfg['study']['class'],
                    cfg['study']['conditions'],cfg['seeding'],cfg['sampling'],cfg['roles'],
                    {name:model['fingerprint'] for name,model in cfg['models'].items()},
                    cfg['training']['mode'],cfg['training']['target']])[:20]
+    if cfg['evaluation']['decision']=='self_approval':
+        from .approval import policy
+        return digest([base,'self_approval',policy(cfg),cfg['_input_hashes'].get(cfg['evaluation'].get('approval_questions') or cfg['evaluation']['suite'])])[:20]
+    return base
 
 
 def frozen_pending(cfg,store):
@@ -101,15 +105,19 @@ def candidate(store,rid,cfg):
 
 def run(cfg,store,allocation_seconds=None,until='evaluate'):
     from .__main__ import execute
+    if cfg['evaluation']['decision']=='self_approval' and cfg['purpose']!='learning':
+        raise Halt('self-approval requires a learning study')
     if cfg['purpose']=='learning':
         if not cfg['training']['recipe'].get('validate') or not cfg['training']['recipe'].get('train'):
             raise Halt('learning study requires actual native validate/train recipes')
         if cfg['training']['mode']!='lora':raise Halt('strand runner currently supports native LoRA; other modes remain standalone')
-        if until=='evaluate' and (not cfg['evaluation']['suite'] or not cfg['training']['recipe'].get('candidate_server')):
+        assessment=cfg['evaluation']['suite'] or (cfg['evaluation'].get('approval_questions') if cfg['evaluation']['decision']=='self_approval' else None)
+        if until=='evaluate' and (not assessment or not cfg['training']['recipe'].get('candidate_server')):
             raise Halt('learning strand handoff requires an independent suite and owned cold-evaluation server recipe')
-        if cfg['study']['iterations']>1 and (cfg['study']['policy']!='fixed_lineage' or cfg['study']['continuation']!='cumulative_refit'):
-            raise Halt('multi-round learning requires explicit fixed_lineage/cumulative_refit until native new-data continuation is qualified')
-        if cfg['evaluation']['decision']=='self_approval':raise Halt('self-approved study advancement is not yet implemented; no training dispatched')
+        if cfg['study']['iterations']>1 and (cfg['study']['policy'] not in ('fixed_lineage','self_approval') or cfg['study']['continuation']!='cumulative_refit'):
+            raise Halt('multi-round learning requires explicit lineage policy and cumulative_refit until native new-data continuation is qualified')
+        if (cfg['study']['policy']=='self_approval')!=(cfg['evaluation']['decision']=='self_approval'):
+            raise Halt('self-approval studies require matching explicit study and evaluation policies')
     elif cfg['purpose']!='observation':
         raise Halt('diagnostic banks are not study training strands')
     seconds=cfg['limits']['wall_seconds'] if allocation_seconds is None else allocation_seconds
@@ -131,6 +139,7 @@ def run(cfg,store,allocation_seconds=None,until='evaluate'):
                 slot=state['slots'].get(slot_key)
                 if slot and slot['status']=='closed':
                     parent=slot.get('candidate')
+                    if slot.get('continue_lineage') is False:break
                     continue
                 spent_generation,spent_evaluation=charges(store,state)
                 remaining_generation=cfg['limits']['generated_tokens']-(spent_generation-start_generation)
@@ -190,10 +199,14 @@ def run(cfg,store,allocation_seconds=None,until='evaluate'):
                     assessment=store.read(rid,'evaluation.json')
                     if assessment.get('cold_reload_verified') is not True:
                         raise Halt('learning strand cannot advance without verified cold candidate evaluation')
+                    if cfg['evaluation']['decision']=='self_approval' and not store.read(rid,'decision.json').get('experimental_advanced'):
+                        slot.update(status='closed',candidate=None,continue_lineage=False,reason='self-approval did not advance this strand')
+                        persist(store,key,state)
+                        break
                     slot['candidate']=candidate(store,rid,json.loads(store.run(rid)['config']))
                 slot['status']='closed';parent=slot.get('candidate')
                 persist(store,key,state)
-    state['reason']='requested slots completed; study may be extended with further slots'
+    state['reason']='requested slots completed or strands stopped by their recorded policy; study may be extended'
     state['status']='closed'
     persist(store,key,state)
     return state

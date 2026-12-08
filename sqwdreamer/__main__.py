@@ -16,6 +16,12 @@ def execute(store,rid,until):
     engine=Engine(store,rid)
     try:
         stage=store.run(rid)['stage']
+        if engine.cfg['evaluation']['decision']=='self_approval' and engine.cfg['purpose']!='learning':
+            raise Halt('self-approval is a learning policy; observation and diagnostics remain training-ineligible')
+        if until=='evaluate' and engine.cfg['evaluation']['decision']=='self_approval' and not (engine.cfg['evaluation']['suite'] or engine.cfg['evaluation'].get('approval_questions')):
+            raise Halt('self-approval needs explicit assessment questions or an evaluation suite before collection')
+        if until=='evaluate' and engine.cfg['evaluation']['decision']=='self_approval' and engine.cfg['evaluation']['approval_source']!='configured' and not engine.cfg['training']['recipe'].get('candidate_server'):
+            raise Halt('native approval source requires an owned candidate_server recipe before collection')
         if until in ('train','evaluate') and engine.cfg['backend']!='fake':
             recipe=engine.cfg['training']['recipe']
             if not recipe.get('validate') or not recipe.get('train'):
@@ -44,7 +50,14 @@ def execute(store,rid,until):
             decision={'policy':engine.cfg['evaluation']['decision'],'promoted':False,'independent_improvement':None,
                       'reason':'report only; no qualified automatic promotion'}
             if decision['policy']=='self_approval':
-                decision['reason']='self-approval candidate assessment and lineage advancement not yet qualified; retained for inspection'
+                from .approval import assess,advance
+                assessment=assess(engine,store.read(rid,'evaluation.json'))
+                decision.update(experimental_approved=assessment['approved'],self_assessed_approval_rate=assessment['approval_rate'],
+                                assessment_policy_hash=assessment['policy_hash'],self_assessed_improvement=assessment['self_assessed_improvement'])
+                outcome=advance(engine,assessment)
+                if 'reason' in outcome:decision['experimental_reason']=outcome.pop('reason')
+                decision.update(outcome)
+                decision['reason']='opt-in model assessment; experimental reference only, no independently qualified promotion'
             store.payload(rid,'decision.json',decision)
             store.state(rid,'decided','closed')
         return reporting.summarize(store,rid)
@@ -98,7 +111,9 @@ def main(argv=None):
     try:
         if hasattr(args,'config'):
             cfg=load(args.config)
-            if getattr(args,'self_approval',False):cfg['evaluation']['decision']='self_approval'
+            if getattr(args,'self_approval',False):
+                cfg['evaluation']['decision']='self_approval'
+                if args.command=='study-run':cfg['study']['policy']='self_approval'
             if getattr(args,'mode',None):cfg['training']['mode']=args.mode
             if args.command=='study-run':
                 from .study_runner import run,frozen_pending
