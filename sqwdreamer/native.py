@@ -49,6 +49,43 @@ def expand(argv, values):
     return result
 
 
+def native_events(path):
+    events=[]
+    if not path.exists():return events
+    for line in path.read_text().splitlines():
+        try:
+            value=json.loads(line)
+            if isinstance(value,dict):events.append(value)
+        except ValueError:
+            continue
+    return events
+
+
+def exported_pause(events):
+    return any(row.get('event')=='paused' and row.get('durable') is True and
+               type(row.get('exported')) is int and row['exported']>0 and row.get('steps',0)>0 for row in events)
+
+
+def adapter_manifest(options,output):
+    value=json.loads(options.read_text())
+    if value.get('path_base') not in (None,'options'):
+        raise Halt('unknown native options path base')
+    assets=value.get('lora')
+    if not isinstance(assets,list) or not assets:
+        raise Halt('native adapter list is empty or invalid')
+    result={str(options):file_hash(options)}
+    for item in assets:
+        path=Path(item['path'])
+        asset=((options.parent if value.get('path_base')=='options' else Path.cwd())/path).resolve()
+        if output.resolve() not in asset.parents:
+            raise Halt('native exported asset escapes isolated output directory')
+        pin=file_hash(asset)
+        if item.get('sha256') and pin!=item['sha256']:
+            raise Halt('native exported asset hash mismatch')
+        result[str(asset)]=pin
+    return result
+
+
 def run_job(store,rid,stage,argv,timeout):
     key = digest([rid,stage,argv])
     root = store.root/rid/'jobs'/key
@@ -60,6 +97,8 @@ def run_job(store,rid,stage,argv,timeout):
         result = json.loads(receipt.read_text())
         if result['key'] != key:
             raise Halt('native job receipt identity mismatch')
+        if result.get('binary_sha256') and file_hash(argv[0])!=result['binary_sha256']:
+            raise Halt('native binary changed since the saved job; create a new run')
         with store.db:
             store.db.execute("UPDATE jobs SET status=?,payload=? WHERE key=?",('done' if result['returncode']==0 else 'failed',canonical(result),key))
         return result
@@ -173,19 +212,13 @@ def train(engine):
         if phase=='train':
             store.state(rid,'training')
         receipt = run_job(store,rid,phase,argv,cfg['limits']['wall_seconds'])
-        if receipt['returncode'] != 0:
+        log=store.root/rid/'jobs'/digest([rid,phase,argv])/'stdout.log'
+        events=native_events(log)
+        durable_export=(phase=='train' and cfg['training']['mode']=='lora' and receipt['returncode']==75 and exported_pause(events))
+        if receipt['returncode'] != 0 and not durable_export:
             raise Halt(f'native {phase} did not complete successfully; inspect saved receipt/logs')
         if phase=='validate':
-            logs = [store.root/rid/'jobs'/digest([rid,phase,argv])/'stdout.log']
-            summaries = []
-            for path in logs:
-                for line in path.read_text().splitlines():
-                    try:
-                        value = json.loads(line)
-                        if value.get('event')=='data_validated':
-                            summaries.append(value)
-                    except (ValueError,AttributeError):
-                        continue
+            summaries = [value for value in events if value.get('event')=='data_validated']
             if not summaries:
                 raise Halt('native validation produced no recognized data_validated receipt')
             summary = summaries[-1]
@@ -198,8 +231,15 @@ def train(engine):
     after = {str(p):file_hash(p) for p in files}
     if before != after:
         raise Halt('source package metadata changed during native job')
+    output_manifest={}
+    if cfg['training']['mode']=='lora':
+        options=Path(values['export'])/'lora-options.json'
+        if not options.is_file():raise Halt('native adapter options were not exported')
+        output_manifest=adapter_manifest(options,output)
+        store.payload(rid,'native-output-manifest.json',{'parent_fingerprint':model['fingerprint'],'files':output_manifest})
     result = {'simulated':False,'native_job_completed':True,'cold_reload_verified':False,
-              'source_metadata_before':before,'source_metadata_after':after,'source_bytes_verified':False,'output':str(output)}
+              'source_metadata_before':before,'source_metadata_after':after,'source_bytes_verified':False,'output':str(output),
+              'exported_files':len(output_manifest),'native_exit':receipt['returncode']}
     store.payload(rid,'training.json',result)
     store.state(rid,'trained')
     return result

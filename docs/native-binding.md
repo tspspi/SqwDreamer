@@ -54,6 +54,11 @@ own evidence.
 adapter lists. A changed adapter set requires a separately managed server lifetime;
 request bodies do not select arbitrary adapter paths. The current coordinator
 does not restart a deployed service to load a candidate.
+Current native exports may use `path_base: "options"`, relative projection paths
+and per-asset SHA-256 pins. Resolve those paths against the options-file directory
+and verify pins; do not assume paths are absolute or strip provenance fields.
+Native exit 75 with a durable paused event and nonempty exported assets can be a
+successful bounded update. A pause without an exported candidate is incomplete.
 
 ## ARA
 

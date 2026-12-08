@@ -31,6 +31,7 @@ def plan(cfg,output):
                 if iteration==0:
                     first=copy.deepcopy(base)
                     first.pop('_input_hashes',None)
+                    first.pop('_implementation',None)
                     first['generation']=0
                     atomic(output/(job+'.json'),first)
                 parent=job

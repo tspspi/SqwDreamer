@@ -58,6 +58,25 @@ def selector_diagnostics(episodes,labels):
     return result
 
 
+def diagnose(engine,labels_path):
+    if engine.cfg.get('purpose')!='diagnostic':
+        raise ValueError('selector diagnostics require a training-ineligible diagnostic run')
+    episodes=engine.store.episodes(engine.rid)
+    if len(episodes)!=engine.cfg['episodes'] or any(not ep.get('decision') for ep in episodes):
+        raise ValueError('diagnostic predictions are incomplete')
+    # Seal before opening the independent answer file. No labels enter generation/replay storage.
+    engine.store.payload(engine.rid,'diagnostic-seal.json',{'episodes_digest':digest(episodes),'episodes':len(episodes)})
+    labels=[json.loads(line) for line in Path(labels_path).read_text().splitlines() if line.strip()]
+    if len(labels)!=len(episodes):raise ValueError('diagnostic label count mismatch')
+    for ep,label in zip(episodes,labels):
+        if ep['question']['question']!=label['question'] or ep['question']['answer_kind']!=label['answer_kind']:
+            raise ValueError('diagnostic question/answer contract mismatch')
+    result=selector_diagnostics(episodes,labels)
+    result.update(labels_digest=digest(labels),predictions_digest=digest(episodes),training_eligible=False)
+    engine.store.payload(engine.rid,'selector-diagnostics.json',result)
+    return result
+
+
 def evaluate(engine):
     cfg,store,rid=engine.cfg,engine.store,engine.rid
     suite=cfg['evaluation']['suite']

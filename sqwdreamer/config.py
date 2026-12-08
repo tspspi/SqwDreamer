@@ -6,7 +6,7 @@ from .util import digest, strict_json, file_hash
 
 ROLES = ("proposer", "solver", "critic", "reformulator", "blind_solver", "reviewer", "consolidator")
 DEFAULTS = {
-    "schema": 1, "experiment": "pilot", "master_seed": 71403, "backend": "http",
+    "schema": 1, "experiment": "pilot", "purpose": "learning", "master_seed": 71403, "backend": "http",
     "storage": "runs", "episodes": 128, "branches": 4, "generations": 1, "generation": 0,
     "models": {}, "roles": {},
     "seeding": {"strategy": "concepts", "concepts": ["ratios", "invariants", "geometry", "counting", "logic", "symmetry"], "min_terms": 2, "max_terms": 4, "questions_file": None,
@@ -51,6 +51,8 @@ def load(path):
             raise ValueError(field + " must be a positive integer")
     if cfg["schema"] != 1 or cfg["backend"] not in ("http", "fake"):
         raise ValueError("unsupported schema or backend")
+    if cfg['purpose'] not in ('learning','diagnostic'):
+        raise ValueError('unknown experiment purpose')
     if cfg["branches"] != 4 or not 1 <= cfg["selection"]["support"] <= 4:
         raise ValueError("v1 uses four branches and support in 1..4")
     if cfg["selection"]["policy"] != "v1" or cfg["selection"]["control_repairs"] not in (0, 1):
@@ -140,12 +142,20 @@ def load(path):
             cfg["evaluation"][key] = str((path.parent / cfg["evaluation"][key]).resolve())
     inputs=[p for p in (cfg['evaluation']['suite'],cfg['evaluation']['quarantine'],cfg['seeding']['questions_file']) if p]
     cfg['_input_hashes']={p:file_hash(p) for p in inputs}
+    cfg['_implementation']=implementation()
     return cfg
 
 
 def verify_inputs(cfg):
     if any(file_hash(path)!=expected for path,expected in cfg.get('_input_hashes',{}).items()):
         raise ValueError('pinned input file changed; create a new run')
+    if cfg.get('_implementation') and cfg['_implementation']!=implementation():
+        raise ValueError('Dreamer implementation changed; use a new run rather than reusing cached decisions')
+
+
+def implementation():
+    root=Path(__file__).parent
+    return digest({p.name:file_hash(p) for p in sorted(root.glob('*.py'))})
 
 
 def identity(cfg):

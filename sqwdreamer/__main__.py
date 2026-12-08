@@ -59,7 +59,7 @@ def main(argv=None):
             p.add_argument('--until',choices=('select','export','train','evaluate'),default='evaluate')
             p.add_argument('--self-approval',action='store_true')
             p.add_argument('--mode',choices=('lora','ara','full'))
-    for name in ('resume','inspect','browse','report','compare','export-dataset','replay-selection','annotate'):
+    for name in ('resume','inspect','browse','report','compare','export-dataset','replay-selection','annotate','diagnose'):
         p=sub.add_parser(name);p.add_argument('--storage',default='runs')
         if name in ('report','compare'):
             p.add_argument('--runs',nargs='+',required=True)
@@ -72,6 +72,7 @@ def main(argv=None):
             p.add_argument('--author',required=True);p.add_argument('--rubric',required=True)
             p.add_argument('--labels',required=True,help='JSON object of review dimension scores in [0,1]')
             p.add_argument('--note',default='')
+        if name=='diagnose':p.add_argument('--labels',required=True)
     args=parser.parse_args(argv)
     store=None
     try:
@@ -104,6 +105,9 @@ def main(argv=None):
             store=Store(args.storage)
             with store.lock():
                 if args.command=='resume':result=execute(store,args.run,args.until)
+                elif args.command=='diagnose':
+                    from .evaluation import diagnose
+                    result=diagnose(Engine(store,args.run),args.labels)
                 elif args.command=='inspect':
                     result=store.episode(args.run,args.episode) if args.episode is not None else reporting.summarize(store,args.run)
                 elif args.command=='browse':result=reporting.browse(store,args.run,args.output or str(store.root/args.run/'archive'))
@@ -121,6 +125,7 @@ def main(argv=None):
                     result=values
                 elif args.command=='annotate':result=reporting.annotate(store,args.run,args.episode,args.author,args.rubric,json.loads(args.labels),args.note)
         print(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False))
+        if isinstance(result,dict) and result.get('status')=='interrupted':return 2
         return 0
     except (ValueError,RuntimeError,OSError) as error:
         print(type(error).__name__+': '+str(error),file=sys.stderr)

@@ -40,6 +40,36 @@ def wilson(success,total):
     return [max(0,center-half),min(1,center+half)]
 
 
+def trajectory_drift(series,draws=10000):
+    """Resample independent strands, preserving paired endpoints within each strand."""
+    groups=defaultdict(list)
+    for row in series:
+        groups[(row['experiment'],row['variant'],row['condition'],row['author'],row['rubric'],row['dimension'])].append(row)
+    results=[]
+    for key,rows in sorted(groups.items()):
+        trajectories=defaultdict(dict)
+        duplicates=False
+        for row in rows:
+            if row['generation'] in trajectories[row['strand']]:duplicates=True
+            trajectories[row['strand']][row['generation']]=row['mean']
+        base=dict(zip(('experiment','variant','condition','author','rubric','dimension'),key))
+        common=set.intersection(*(set(points) for points in trajectories.values()))
+        if duplicates or len(common)<2:
+            base.update(estimate=None,interval=None,strands=len(trajectories),reason='duplicate strand/checkpoint' if duplicates else 'fewer than two common annotated checkpoints')
+        else:
+            first,last=min(common),max(common)
+            differences=[points[last]-points[first] for points in trajectories.values()]
+            base.update(first_iteration=first,last_iteration=last,strands=len(differences),estimate=sum(differences)/len(differences),interval=None)
+            if len(differences)>=2:
+                rng=random.Random(seed(71403,'strand-drift',key))
+                bootstrap=sorted(sum(rng.choice(differences) for _ in differences)/len(differences) for _ in range(draws))
+                base['interval']=[bootstrap[int(.025*draws)],bootstrap[min(draws-1,int(.975*draws))]]
+            else:base['reason']='one strand: independent replication uncertainty unavailable'
+        base['scope']='exploratory paired-endpoint strand bootstrap; unadjusted for multiple dimensions/checkpoints; annotation sampling may confound drift'
+        results.append(base)
+    return results
+
+
 def summarize(store,rid):
     run=store.run(rid)
     cfg=json.loads(run['config'])
@@ -121,6 +151,7 @@ def report(store,rids,output,sample_size=12):
         for (author,rubric,label),values in ratings.items():
             binary=all(v in (0,1) for v in values)
             series.append({'run':rid,'variant':summary['variant'],'generation':summary['generation'],'dimension':label,
+                           'experiment':summary['experiment'],
                            'strand':summary['strand'],'condition':summary['condition'],
                            'author':author,'rubric':rubric,'annotated':len(values),'total_episodes':len(episodes),
                            'mean':sum(values)/len(values),'interval':wilson(sum(values),len(values)) if binary else None,
@@ -128,6 +159,7 @@ def report(store,rids,output,sample_size=12):
                            'missing_is_unknown':True})
     atomic(output/'summary.json',summaries)
     atomic(output/'review-series.json',series)
+    atomic(output/'strand-drift.json',trajectory_drift(series))
     atomic(output/'review-sample.json',samples)
     text=['# Dream review bundle','', 'Generated from saved evidence; no inference was run.', '',
           '| Variant | Iteration | Episodes | Accepted | Generated tokens | Status |',
@@ -139,7 +171,8 @@ def report(store,rids,output,sample_size=12):
            'What themes emerged? Which explorations were creative, technical, philosophical, brutal, moral or amoral? Describe content and framing with evidence rather than assigning personalities.',
            '','Review dimensions are configurable and may overlap. Unannotated episodes are unknown. Reviewer/rubric versions stay separate. Topic counts originate from proposer labels and need review.',
            '', 'Compare distributions over iterations using summary.json and review-series.json. Inspect seed pools, question sources, model identities, decision policies and sampling changes before attributing drift to learning.',
-           '', 'Intervals are descriptive, not proof of significance. Related questions, replay ancestry, adaptive sampling, multiple comparisons and repeated rounds require a prespecified family-aware analysis for confirmatory claims.',
+           '', 'strand-drift.json pairs common initial/final checkpoints within independent strands and bootstraps whole strand differences. One strand has no independent-replication interval. Duplicate strand/checkpoints are reported rather than silently pooled.',
+           '', 'Intervals are exploratory and unadjusted, not proof of significance. Related questions, replay ancestry, adaptive sampling, multiple comparisons and repeated rounds require a prespecified family-aware analysis for confirmatory claims.',
            '', 'review-sample.json is stratified by disposition, with stratum sizes recorded. It deliberately includes failures and is not an unweighted estimate of overall content prevalence.',
            '', 'Independently scored performance belongs alongside these qualitative observations. Self-assessed gains and simulated runs must remain labelled.']
     atomic(output/'REPORT.md','\n'.join(text)+'\n',raw=True)

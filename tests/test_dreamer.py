@@ -125,6 +125,34 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_native_relative_options_and_hash_pins(self):
+        from sqwdreamer.native import adapter_manifest,exported_pause
+        output=self.root/'output';output.mkdir()
+        asset=output/'projection.sqwlr';asset.write_bytes(b'synthetic opaque asset fixture')
+        options=output/'lora-options.json'
+        value={'path_base':'options','lora':[{'path':asset.name,'scale':1,'sha256':file_hash(asset)}]}
+        atomic(options,value)
+        self.assertEqual(len(adapter_manifest(options,output)),2)
+        asset.write_bytes(b'changed')
+        with self.assertRaises(Halt):adapter_manifest(options,output)
+        self.assertTrue(exported_pause([{'event':'paused','durable':True,'steps':1,'exported':3}]))
+        self.assertFalse(exported_pause([{'event':'paused','durable':True,'steps':0,'exported':0}]))
+
+    def test_diagnostics_seal_and_export_exclusion(self):
+        from sqwdreamer.evaluation import diagnose
+        questions=self.root/'diagnostic-questions.jsonl'
+        labels=self.root/'diagnostic-labels.jsonl'
+        rows=[{'question':f'What is {a} + 2?','domain':'arithmetic','answer_kind':'integer','abstain':False} for a in range(1,5)]
+        questions.write_text(''.join(canonical(row)+'\n' for row in rows))
+        labels.write_text(''.join(canonical({'question':row['question'],'answer_kind':'integer','answer':str(a+2)})+'\n' for a,row in enumerate(rows,1)))
+        engine=self.engine({'purpose':'diagnostic','seeding':{'strategy':'supplied','questions_file':str(questions)}})
+        engine.collect()
+        result=diagnose(engine,labels)
+        self.assertEqual(result['selected_correct'],4)
+        self.assertFalse(result['training_eligible'])
+        self.assertTrue((engine.store.root/engine.rid/'diagnostic-seal.json').exists())
+        with self.assertRaises(Halt):engine.export()
+
     def test_native_ambiguous_job_not_relaunched(self):
         from sqwdreamer.native import run_job
         engine=self.engine()
@@ -231,6 +259,20 @@ class RecoveryTests(Workspace):
 
 
 class ReportTests(Workspace):
+    def test_strand_drift_requires_replication_and_keeps_pairs(self):
+        rows=[]
+        for strand in range(3):
+            for generation,mean in [(0,0.2),(100,0.6)]:
+                rows.append(dict(experiment='study',variant='model',condition='base',author='r',rubric='v1',dimension='technical',strand=strand,generation=generation,mean=mean))
+        result=reporting.trajectory_drift(rows,100)[0]
+        self.assertAlmostEqual(result['estimate'],0.4)
+        self.assertEqual(result['strands'],3)
+        self.assertIsNotNone(result['interval'])
+        one=reporting.trajectory_drift(rows[:2],100)[0]
+        self.assertIsNone(one['interval'])
+        duplicate=reporting.trajectory_drift(rows+[rows[0]],100)[0]
+        self.assertIsNone(duplicate['estimate'])
+
     def test_prior_config_snapshot_without_study(self):
         engine=self.engine()
         cfg=engine.cfg.copy();cfg.pop('study')

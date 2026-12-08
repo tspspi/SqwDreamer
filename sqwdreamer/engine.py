@@ -146,7 +146,7 @@ class Engine:
         rng = random.Random(value_seed)
         concepts = rng.sample(sorted(set(settings['concepts'])),rng.randint(settings['min_terms'],settings['max_terms']))
         evidence = {'strategy':'concepts','pool_hash':digest(settings['concepts']),'seed':value_seed,'concepts':concepts}
-        if settings['initial_thought'] is not None and (self.cfg['generation']==0 or settings['thought_scope']=='every_round'):
+        if settings.get('initial_thought') is not None and (self.cfg['generation']==0 or settings['thought_scope']=='every_round'):
             evidence['initial_thought']=settings['initial_thought']
             evidence['thought_scope']=settings['thought_scope']
         return evidence, self.control(number,'proposer',canonical(evidence))
@@ -219,6 +219,8 @@ class Engine:
         return self.store.episodes(self.rid)
 
     def export(self):
+        if self.cfg.get('purpose')=='diagnostic':
+            raise Halt('diagnostic episodes are permanently ineligible for training export')
         cfg = self.cfg['training']
         if cfg['mode'] not in ('lora','ara') or cfg['target'] == 'reasoning_plus_final':
             raise Halt('native exporter for this mode/target is not yet qualified; retained collection remains inspectable')
@@ -255,7 +257,10 @@ class Engine:
         if cfg['mode']=='ara' and not pairs:
             raise Halt('native ARA requires both preserved positives and supported flawed negatives; this batch has no qualified negatives')
         data = ''.join(canonical(row)+'\n' for row in rows)
-        atomic(self.store.root/self.rid/'dataset.jsonl',data,raw=True)
+        target=self.store.root/self.rid/'dataset.jsonl'
+        if target.exists() and target.read_text()!=data:
+            raise Halt('frozen dataset differs; create a new derived run instead of overwriting it')
+        atomic(target,data,raw=True)
         manifest = {'members':members,'sha256':__import__('hashlib').sha256(data.encode()).hexdigest(),'rows':len(rows),
                     'mode':cfg['mode'],'target':cfg['target'],'native_validation':'required','simulated':self.cfg['backend']=='fake'}
         self.store.payload(self.rid,'dataset-manifest.json',manifest)

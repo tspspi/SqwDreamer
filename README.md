@@ -138,9 +138,11 @@ python3.11 -m sqwdreamer report --storage runs/simulated --runs RUN_A RUN_B
 The review bundle contains topic counts, annotated-dimension means by iteration,
 strand and condition, explicit coverage, descriptive binary intervals, and a
 deterministic sample stratified by disposition. Missing annotations stay unknown;
-reviewers/rubrics remain separate. Selected examples do not establish population
-prevalence. Formal cross-strand trend inference and family-aware repeated-round
-comparisons remain on the implementation plan.
+reviewers/rubrics remain separate. `strand-drift.json` pairs common iteration
+endpoints and bootstraps independent strands; it refuses an independent-replication
+interval for a single strand. Selected examples do not establish population
+prevalence. These exploratory intervals are unadjusted. Confirmatory trend tests,
+paired condition contrasts and multiplicity handling remain on the plan.
 
 ## Keep deployment details and results private
 
