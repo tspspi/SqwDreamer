@@ -22,7 +22,7 @@ def execute(store,rid,until):
             raise Halt('self-approval needs explicit assessment questions or an evaluation suite before collection')
         if until=='evaluate' and engine.cfg['evaluation']['decision']=='self_approval' and engine.cfg['evaluation']['approval_source']!='configured' and not engine.cfg['training']['recipe'].get('candidate_server'):
             raise Halt('native approval source requires an owned candidate_server recipe before collection')
-        if until in ('train','evaluate') and engine.cfg['backend']!='fake':
+        if until in ('train','evaluate') and engine.cfg['backend']!='fake' and engine.cfg['purpose']!='evaluation':
             recipe=engine.cfg['training']['recipe']
             if not recipe.get('validate') or not recipe.get('train'):
                 raise Halt('native validate/train recipe required before allocating collection for a training run; use --until select for collection only')
@@ -31,6 +31,7 @@ def execute(store,rid,until):
             if engine.cfg['training']['mode']=='lora' and engine.cfg['training'].get('require_mask_audit',True) and not engine.cfg['training'].get('label_inspector'):
                 raise Halt('native label_inspector required before training allocation; collection-only mode remains available')
         if stage in ('planned','collecting'):
+            if engine.cfg['purpose']=='evaluation':raise Halt('evaluation-only run needs a verified source update before execution')
             engine.collect()
         if until=='select':
             return reporting.summarize(store,rid)
@@ -42,7 +43,7 @@ def execute(store,rid,until):
             native.train(engine)
         if until=='train':
             return reporting.summarize(store,rid)
-        if store.run(rid)['stage']=='trained':
+        if store.run(rid)['stage'] in ('trained','ready_for_evaluation'):
             from .evaluation import evaluate
             evaluate(engine)
             store.state(rid,'evaluated')
@@ -83,7 +84,7 @@ def main(argv=None):
             p.add_argument('--until',choices=('select','export','train','evaluate'),default='evaluate')
             p.add_argument('--self-approval',action='store_true')
             p.add_argument('--mode',choices=('lora','ara','full'))
-    for name in ('resume','inspect','browse','report','compare','export-dataset','replay-selection','annotate','diagnose','search','estimate'):
+    for name in ('resume','reevaluate','inspect','browse','report','compare','export-dataset','replay-selection','annotate','diagnose','search','estimate'):
         p=sub.add_parser(name);p.add_argument('--storage',default='runs')
         if name in ('report','compare'):
             p.add_argument('--runs',nargs='+',required=True)
@@ -92,6 +93,10 @@ def main(argv=None):
         if name=='resume':
             p.add_argument('--until',choices=('select','export','train','evaluate'),default='evaluate')
             p.add_argument('--allocation-seconds',type=int,help='explicit new wall-time allocation; preserves token charges and frozen inputs')
+        if name=='reevaluate':
+            p.add_argument('--template',required=True,help='explicit native server template for a new report-only evaluation')
+            p.add_argument('--trial',type=int,default=0)
+            p.add_argument('--allocation-seconds',type=int,default=1800)
         if name in ('inspect','annotate'):p.add_argument('--episode',type=int)
         if name in ('browse','report'):p.add_argument('--output')
         if name=='annotate':
@@ -161,6 +166,10 @@ def main(argv=None):
                         if args.allocation_seconds<1:raise ValueError('allocation seconds must be positive')
                         store.allocate_time(args.run,time.time()+args.allocation_seconds,'explicit operator resume allocation')
                     result=execute(store,args.run,args.until)
+                elif args.command=='reevaluate':
+                    from .reassessment import prepare
+                    rid=prepare(store,args.run,args.template,args.trial,args.allocation_seconds)
+                    result=execute(store,rid,'evaluate')
                 elif args.command=='diagnose':
                     from .evaluation import diagnose
                     result=diagnose(Engine(store,args.run),args.labels)

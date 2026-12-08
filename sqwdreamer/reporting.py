@@ -92,7 +92,7 @@ def summarize(store,rid):
             'evaluation_tokens':run['eval_used'],'reserved_tokens':run['reserved']+run['eval_reserved'],
             'generated_tokens_per_accepted':run['used']/accepted if accepted else None,'topics':dict(topics),'dispositions':dict(reasons),
             'seed_strategy':cfg['seeding']['strategy'],'seed_pool_hash':digest(cfg['seeding']),
-            'decision_policy':cfg['evaluation']['decision'],'rubric':cfg['review']['rubric'],'simulated':cfg['backend']=='fake',
+            'decision_policy':cfg['evaluation']['decision'],'source_update':cfg['evaluation'].get('source_run'),'rubric':cfg['review']['rubric'],'simulated':cfg['backend']=='fake',
             'strand':cfg.get('study',{}).get('strand',0),'condition':cfg.get('study',{}).get('condition','baseline'),
             'family':cfg.get('study',{}).get('family','topic_learning'),'purpose':cfg.get('purpose','learning'),
             'class':cfg.get('study',{}).get('class','guided_learning'),

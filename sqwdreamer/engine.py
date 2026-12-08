@@ -199,6 +199,7 @@ class Engine:
                 question.get('answer_kind') in ('integer','rational','choice','set','short_text'))
 
     def collect(self):
+        if self.cfg.get('purpose')=='evaluation':raise Halt('evaluation-only runs cannot collect training experiences')
         if self.cfg.get('purpose')=='observation':return self.observe()
         self.store.state(self.rid,'collecting')
         protected = set()
@@ -320,8 +321,8 @@ class Engine:
         return self.store.episodes(self.rid)
 
     def export(self):
-        if self.cfg.get('purpose') in ('diagnostic','observation'):
-            raise Halt('diagnostic/observation episodes are ineligible for training export')
+        if self.cfg.get('purpose') in ('diagnostic','observation','evaluation'):
+            raise Halt('diagnostic/observation/evaluation episodes are ineligible for training export')
         cfg = self.cfg['training']
         if cfg['mode'] not in ('lora','ara') or cfg['target'] == 'reasoning_plus_final':
             raise Halt('native exporter for this mode/target is not yet qualified; retained collection remains inspectable')

@@ -17,7 +17,7 @@ DEFAULTS = {
     "selection": {"support": 3, "policy": "v2", "control_repairs": 1},
     "training": {"mode": "lora", "target": "final_with_derivation", "min_examples": 16,
                  "max_supervised_tokens": 32768, "recipe": {}, "label_inspector": None, "require_mask_audit": True},
-    "evaluation": {"suite": None, "quarantine": None, "decision": "report_only", "max_tokens": 1024,
+    "evaluation": {"suite": None, "quarantine": None, "decision": "report_only", "max_tokens": 1024, "source_run": None,
                    "approval_threshold": 0.8, "approval_questions": None, "approval_repeats": 1, "approval_source": "configured",
                    "approval_rubric": "Approve only a clear improvement in correctness, valid reasoning and completeness over the parent. A tie or an unverifiable claim is uncertain.",
                    "minimum_gain": 0.01, "bootstrap_draws": 10000},
@@ -54,8 +54,13 @@ def load(path):
             raise ValueError(field + " must be a positive integer")
     if cfg["schema"] != 1 or cfg["backend"] not in ("http", "fake"):
         raise ValueError("unsupported schema or backend")
-    if cfg['purpose'] not in ('learning','diagnostic','observation'):
+    if cfg['purpose'] not in ('learning','diagnostic','observation','evaluation'):
         raise ValueError('unknown experiment purpose')
+    source=cfg['evaluation']['source_run']
+    if source is not None and (not isinstance(source,str) or len(source)!=20 or any(c not in '0123456789abcdef' for c in source)):
+        raise ValueError('evaluation.source_run requires a run ID')
+    if (cfg['purpose']=='evaluation')!=(source is not None):
+        raise ValueError('evaluation-only runs require an explicit source update')
     if cfg["branches"] != 4 or not 1 <= cfg["selection"]["support"] <= 4:
         raise ValueError("v1 uses four branches and support in 1..4")
     if cfg["selection"]["policy"] != "v2" or cfg["selection"]["control_repairs"] not in (0, 1):

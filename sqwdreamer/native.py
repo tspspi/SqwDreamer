@@ -188,6 +188,7 @@ def worker(spec_path):
 
 def train(engine):
     cfg,store,rid = engine.cfg,engine.store,engine.rid
+    if cfg.get('purpose')!='learning':raise Halt('native updates require a learning run')
     recipe = cfg['training']['recipe']
     if cfg['backend']=='fake':
         result = {'simulated':True,'trained':False,'reason':'fake backend cannot establish native training'}

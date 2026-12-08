@@ -42,6 +42,22 @@ configuration, dataset membership and previous token charges unchanged. It never
 relaunches an ambiguous native job. New rounds with larger batches are new runs
 linked to the study, not changes to an already frozen batch.
 
+A completed native LoRA update can be evaluated again without retraining:
+
+```sh
+python3.11 -m sqwdreamer reevaluate --storage runs/native-lora --run UPDATE_RUN_ID \
+  --template local/evaluation-template.json --trial 0 --allocation-seconds 1800
+```
+
+This creates a separate report-only evaluation run referencing the verified
+source adapter assets in place. Source receipts, metadata, artifact hashes and
+the new template are pinned. The original run, its failed evaluations and its
+budget charges remain unchanged. No model or adapter weights are copied or
+trained by this command. Repeating unchanged inputs reuses the same trial;
+`--trial N` explicitly starts another trial. Use `resume` with the printed new
+run ID to continue an interrupted trial or renew its time allocation.
+Evaluation-only runs cannot collect or export training data or update models.
+
 New runs retain a hashed copy of the coordinator's Python source in their ignored
 run directory. If the checkout changes, `resume`, `diagnose`, `export-dataset`
 and `replay-selection` verify and use that saved implementation. Its native job

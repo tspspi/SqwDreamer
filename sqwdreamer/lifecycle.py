@@ -12,7 +12,10 @@ def prepare_evaluation(engine,roles=('parent','candidate')):
     native=cfg['training']['recipe'].get('candidate_server')
     if not native:return None
     model=cfg['models'][cfg['roles']['solver']['model']]
-    options=store.root/rid/'native-output/adapters/lora-options.json'
+    if cfg.get('purpose')=='evaluation':
+        from .reassessment import candidate_options
+        options=candidate_options(engine)
+    else:options=store.root/rid/'native-output/adapters/lora-options.json'
     if not options.is_file():raise Halt('candidate options missing before cold evaluation')
     base=json.loads(Path(native['config']).read_text())
     # These are new worker configs; the source template and every deployed config stay untouched.

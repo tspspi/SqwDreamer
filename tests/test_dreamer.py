@@ -165,6 +165,95 @@ class ConfigTests(Workspace):
         self.assertEqual(expected,{i:seed(1,'solver',i) for i in reversed(range(20))})
 
 
+class ReassessmentTests(Workspace):
+    def completed_fixture(self):
+        # Authored protocol fixture; no real native job or model is executed here.
+        suite=self.root/'heldout.jsonl'
+        suite.write_text(canonical({'question':'What is 2 + 3?','answer_kind':'integer','answer':'5'})+'\n')
+        engine=self.engine({'backend':'http','episodes':1,
+                            'models':{'fixture':{'model':'fixture','fingerprint':'fixture-v1','url':'http://localhost:12345'}},
+                            'evaluation':{'suite':str(suite),'max_tokens':64,'bootstrap_draws':100},
+                            'training':{'target':'answer_only','recipe':{'candidate_server':{'binary':'native-serve','config':'source-template.json'}}}})
+        root=engine.store.root/engine.rid
+        output=root/'native-output/adapters';output.mkdir(parents=True)
+        asset=output/'projection.sqwlr';asset.write_bytes(b'authored opaque protocol fixture')
+        options=output/'lora-options.json'
+        atomic(options,{'path_base':'options','lora':[{'path':asset.name,'scale':1,'sha256':file_hash(asset)}]})
+        engine.store.payload(engine.rid,'native-output-manifest.json',{'parent_fingerprint':'fixture-v1','files':{str(p):file_hash(p) for p in (asset,options)}})
+        engine.store.payload(engine.rid,'training.json',{'native_job_completed':True,'simulated':False,'native_exit':75,'fixture':True})
+        key=digest([engine.rid,'train','fixture'])
+        job=root/'jobs'/key;job.mkdir(parents=True)
+        atomic(job/'stdout.log',canonical({'event':'paused','durable':True,'steps':1,'exported':1})+'\n',raw=True)
+        atomic(job/'stderr.log','',raw=True)
+        atomic(job/'receipt.json',{'key':key,'returncode':75,'stdout_sha256':file_hash(job/'stdout.log'),'stderr_sha256':file_hash(job/'stderr.log')})
+        with engine.store.db:
+            engine.store.db.execute('INSERT INTO jobs VALUES(?,?,?,?,?)',(key,engine.rid,'train','failed',canonical({'fixture':True})))
+            engine.store.db.execute('UPDATE runs SET eval_used=256 WHERE id=?',(engine.rid,))
+        engine.store.state(engine.rid,'trained','interrupted','authored previous evaluation failure')
+        template=self.root/'new-template.json'
+        atomic(template,{'host':'127.0.0.1','port':18109,'max_rss_mib':4096,'min_available_mib':4096,'max_pageout_mib':1})
+        return engine,template,options,asset
+
+    def test_new_evaluation_keeps_source_update_and_failed_budget_immutable(self):
+        from sqwdreamer.reassessment import prepare,candidate_options
+        from sqwdreamer.__main__ import execute
+        source,template,options,_=self.completed_fixture()
+        before=source.store.run(source.rid)
+        oldfiles={str(p):file_hash(p) for p in (source.store.root/source.rid).rglob('*') if p.is_file()}
+        rid=prepare(source.store,source.rid,template)
+        self.assertNotEqual(rid,source.rid)
+        self.assertEqual(prepare(source.store,source.rid,template),rid)
+        engine=Engine(source.store,rid)
+        self.assertEqual(candidate_options(engine),options)
+        self.assertEqual(engine.cfg['purpose'],'evaluation')
+        with self.assertRaises(Halt):engine.collect()
+        with self.assertRaises(Halt):engine.export()
+        receipt={'references':{name:{'url':'http://localhost:12345','model':name,'fingerprint':name+'-fixture'} for name in ('parent','candidate','original')},'owners':[]}
+        with (patch('sqwdreamer.lifecycle.prepare_evaluation',return_value=receipt),patch('sqwdreamer.lifecycle.close_evaluation'),
+              patch.object(HTTPBackend,'probe',return_value={'fixture':True}),patch.object(HTTPBackend,'generate',FakeBackend.generate),
+              patch('sqwdreamer.native.train',side_effect=AssertionError('must never retrain'))):
+            result=execute(source.store,rid,'evaluate')
+            attempts=source.store.db.execute('SELECT count(*) FROM attempts WHERE request_key IN (SELECT key FROM requests WHERE run_id=?)',(rid,)).fetchone()[0]
+            self.assertEqual(execute(source.store,rid,'evaluate'),result)
+        self.assertEqual(result['status'],'closed')
+        self.assertEqual(result['source_update'],source.rid)
+        self.assertTrue(result['evaluation']['cold_reload_verified'])
+        self.assertEqual(source.store.run(source.rid),before)
+        self.assertEqual({str(p):file_hash(p) for p in (source.store.root/source.rid).rglob('*') if p.is_file()},oldfiles)
+        self.assertEqual(attempts,3)
+        self.assertEqual(source.store.db.execute('SELECT count(*) FROM jobs WHERE run_id=?',(rid,)).fetchone()[0],0)
+        self.assertNotEqual(prepare(source.store,source.rid,template,trial=1),rid)
+
+    def test_tampered_update_or_policy_cannot_be_reassessed(self):
+        from sqwdreamer.reassessment import prepare,candidate_options
+        source,template,_,asset=self.completed_fixture()
+        rid=prepare(source.store,source.rid,template)
+        derived=Engine(source.store,rid)
+        template.write_text('{}')
+        with self.assertRaisesRegex(Halt,'source or policy changed'):
+            candidate_options(derived)
+        asset.write_bytes(b'changed')
+        with self.assertRaises(Halt):prepare(source.store,source.rid,template)
+
+    def test_source_reference_cannot_be_rewritten_after_preparation(self):
+        from sqwdreamer.reassessment import prepare,candidate_options
+        source,template,_,_=self.completed_fixture()
+        rid=prepare(source.store,source.rid,template)
+        derived=Engine(source.store,rid)
+        reference=source.store.read(rid,'source-update.json')
+        reference['trial']=999
+        source.store.payload(rid,'source-update.json',reference)
+        with self.assertRaisesRegex(Halt,'source binding changed'):
+            candidate_options(derived)
+
+    def test_failed_or_simulated_update_is_not_an_evaluation_source(self):
+        from sqwdreamer.reassessment import prepare
+        engine=self.engine()
+        template=self.root/'template.json';atomic(template,{})
+        with self.assertRaisesRegex(Halt,'completed native LoRA update'):
+            prepare(engine.store,engine.rid,template)
+
+
 class ApprovalTests(Workspace):
     def test_questions_are_unlabelled_pinned_and_quarantined(self):
         questions=self.root/'approval.jsonl'

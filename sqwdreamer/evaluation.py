@@ -153,7 +153,7 @@ def evaluate(engine):
         else:cfg['roles']['blind_solver']['instruction']=original_instruction
         for name in (candidate_name,parent_model,original_name):
             cfg['models'].pop(name,None);engine.clients.pop(name,None)
-    result=paired(results,cfg['evaluation']['bootstrap_draws'],seed(cfg['master_seed'],'evaluation')) if scored else {'items':len(results),'gain':None,'interval':None,'independent_improvement':None,'reason':'unlabelled self-approval assessment; no independent accuracy scores'}
+    result=paired(results,cfg['evaluation']['bootstrap_draws'],seed(cfg['master_seed'],'evaluation')) if scored else {'items':len(results),'gain':None,'interval':None,'independent_improvement':None,'reason':'unlabelled assessment; no independent accuracy scores'}
     result.update(pairs=results,suite_hash=digest(labels),cold_endpoint_contacted=True,automatic_promotion=False,
                   cold_reload_verified=managed_mode,references=references,independently_scored=scored)
     if managed_mode and scored:
