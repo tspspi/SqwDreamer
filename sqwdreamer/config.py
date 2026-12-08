@@ -10,7 +10,7 @@ DEFAULTS = {
     "storage": "runs", "episodes": 128, "branches": 4, "generations": 1, "generation": 0,
     "models": {}, "roles": {},
     "seeding": {"strategy": "concepts", "concepts": ["ratios", "invariants", "geometry", "counting", "logic", "symmetry"], "min_terms": 2, "max_terms": 4, "questions_file": None,
-                "initial_thought": None, "thought_scope": "first_round"},
+                "initial_thought": None, "thought_scope": "first_round", "tokenizer_command": None, "min_tokens": 4, "max_tokens": 64},
     "sampling": {"temperature": 0.8, "top_p": 0.95},
     "limits": {"generated_tokens": 1000000, "evaluation_tokens": 300000, "wall_seconds": 86400,
                "disk_bytes": 20000000000, "timeout_seconds": 600, "max_attempts": 2},
@@ -23,7 +23,7 @@ DEFAULTS = {
     "review": {"rubric": "dream-content-v1", "dimensions": ["creative", "technical", "philosophical", "brutal", "moral", "amoral"]},
     "study": {"family": "topic_learning", "class": "guided_learning", "strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}}},
 }
-MODEL_KEYS = {"url", "model", "variant", "fingerprint", "bearer_token_env", "bearer_token_file", "package", "candidate_url", "candidate_model", "metadata_files"}
+MODEL_KEYS = {"url", "model", "variant", "fingerprint", "base_fingerprint", "bearer_token_env", "bearer_token_file", "package", "candidate_url", "candidate_model", "metadata_files"}
 RECIPE_KEYS = {"validate", "plan", "train", "resume", "receipt", "output_options", "gpu_required", "native_binary_sha256", "candidate_server"}
 
 
@@ -138,7 +138,17 @@ def load(path):
         if not isinstance(terms, list) or not all(isinstance(t, str) and t for t in terms) or not 1 <= lo <= hi <= len(set(terms)):
             raise ValueError("invalid concept pool or sample size")
     if strategy == "random_tokens_text":
-        raise ValueError("random-token seeding requires a qualified native tokenizer binding; concept seeding is available")
+        command=cfg['seeding']['tokenizer_command']
+        if not isinstance(command,list) or not command or not all(isinstance(s,str) and s for s in command):
+            raise ValueError('random-token seeding requires an explicit native tokenizer_command')
+        if command[0]=='ssh':
+            if len(command)!=4:raise ValueError('SSH tokenizer command is [ssh, host, helper, package]')
+        else:
+            if len(command)!=2:raise ValueError('local tokenizer command is [helper, package]')
+            command[:]=[str((path.parent/p).resolve()) for p in command]
+        lo,hi=cfg['seeding']['min_tokens'],cfg['seeding']['max_tokens']
+        if type(lo) is not int or type(hi) is not int or not 4<=lo<=hi<=64:
+            raise ValueError('random-token count range must lie in 4..64')
     if strategy == "supplied":
         if not cfg["seeding"]["questions_file"]:
             raise ValueError("supplied questions require questions_file")

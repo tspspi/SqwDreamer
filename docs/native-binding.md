@@ -101,6 +101,13 @@ deterministic module transformation is not resampled activation noise. Exact
 token injection, embedding noise and fresh activation noise require separately
 qualified native interfaces. No Dreamer script patches buffers to simulate them.
 
+For text-roundtrip random-token contexts, `native/token_seed.c` calls the existing
+`src/package_metadata.h` visitor, public tokenizer APIs and
+`src/lora_tokenizer_identity.h`. See [token-seeding.md](token-seeding.md).
+The helper is a thin native binding, not a second tokenizer or model runtime.
+It requires matching native headers/core; the sampled IDs are never represented
+as exact prompt insertion unless a future native interface qualifies that path.
+
 No full fine-tuning binding is qualified here. The planned mode requires native
 support and a GPU host; the current framework refuses it explicitly.
 

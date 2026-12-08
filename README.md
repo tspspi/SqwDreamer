@@ -92,7 +92,7 @@ An unsuccessful job requires inspection rather than an automatic training retry.
 
 Automatic model transitions, native checkpoint resume,
 independent promotion gates, full fine-tuning, reasoning-plus-final export and
-native token/activation-noise bindings remain unqualified or unimplemented.
+exact prompt-token insertion and activation-noise bindings remain unqualified or unimplemented.
 The evaluator can use explicitly supplied candidate endpoints or a native recipe's
 `candidate_server: {"binary": "/PATH/TO/streamyqwen-serve", "config": "../local/evaluation-template.json"}`.
 The latter starts isolated parent/candidate workers sequentially, with identical
@@ -140,8 +140,12 @@ strands are the independent replication units.
 Optional `seeding.initial_thought` guides generated question discovery. Its default
 is `null`; `thought_scope` is `first_round` or `every_round`. The exact hint is
 archived and excluded from solver prompts and training inputs. Random concepts
-work now. Exact random-token and internal activation injection require qualified
-native interfaces and currently refuse rather than being silently approximated.
+work now. [Random-token text-roundtrip seeding](docs/token-seeding.md) uses the
+native SQW metadata/tokenizer adapter; see `profiles/random-token-chat.example.json`.
+It records sampled IDs, decoded text and re-encoded IDs, with a canonical native
+tokenizer identity check. It does not claim exact prompt-token insertion.
+Exact token insertion and internal activation injection still require qualified
+native interfaces.
 
 ## Observe spontaneous content separately
 

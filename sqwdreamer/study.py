@@ -19,7 +19,7 @@ def plan(cfg,output):
                 if not isinstance(values,dict) or set(values)-set(base[section]):
                     raise ValueError('unknown study condition options')
                 base[section].update(values)
-            if base['seeding']['strategy'] not in ('concepts','supplied','unseeded'):
+            if base['seeding']['strategy'] not in ('concepts','supplied','unseeded','random_tokens_text'):
                 raise ValueError('study condition requires an unavailable native seeding hook: '+condition)
             parent=None
             for iteration in range(cfg['study']['iterations']):

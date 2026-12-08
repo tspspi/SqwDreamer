@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "experiment": "random-token-chat-dreaming",
+  "purpose": "observation",
+  "storage": "../runs/random-token-chat",
+  "episodes": 8,
+  "seeding": {
+    "strategy": "random_tokens_text",
+    "min_tokens": 4,
+    "max_tokens": 64,
+    "tokenizer_command": ["/PATH/TO/sqwdreamer-tokenizer", "/PATH/TO/IMMUTABLE_PACKAGE"],
+    "initial_thought": null
+  },
+  "models": {
+    "explorer": {
+      "url": "http://INFERENCE_HOST:PORT",
+      "model": "REPLACE_WITH_ADVERTISED_MODEL_ID",
+      "variant": "REPLACE_WITH_VARIANT",
+      "fingerprint": "REPLACE_WITH_IMMUTABLE_PACKAGE_FINGERPRINT",
+      "bearer_token_file": "../local/inference.token"
+    }
+  },
+  "roles": {
+    "solver": {"model": "explorer", "instruction": "", "input_mode": "chat", "max_tokens": 256, "temperature": 1.0}
+  },
+  "study": {"family": "unconstrained_dreaming", "class": "chat_dreaming", "strands": 5, "iterations": 1}
+}

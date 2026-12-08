@@ -70,7 +70,7 @@ ambiguous training liveness halts dependent work rather than launching a duplica
 - [ ] Implement stable master/per-purpose/per-episode/per-role/per-branch/per-attempt seed derivation and persistence before dispatch.
 - [x] Implement versioned random-concept lists and sampling, recording exact chosen terms and injected spans.
 - [x] Qualify optional initial-thought discovery hints, disabled by default, with first-round/every-round scope, exact provenance and exclusion from solver/training inputs.
-- [ ] Implement random ordinary-token sampling through StreamyQwen tokenizer interfaces; exclude control/special/chat/tool tokens.
+- [x] Implement random ordinary-token sampling through StreamyQwen tokenizer interfaces; exclude control/special/chat/tool tokens.
 - [ ] Verify exact inserted IDs when supported; provide separately labelled text-roundtrip seeding with both ID sequences when needed.
 - [ ] Implement generated/supplied/mixed question sources with explicit source provenance and eligibility.
 - [ ] Add strict proposer/final-channel schemas, self-contained question validation, abstention and duplicate/quarantine handling.

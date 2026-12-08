@@ -38,6 +38,35 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_native_token_seed_roundtrip_and_forbidden_tokens(self):
+        from sqwdreamer.token_seeds import sample
+        raw={'sampled_ids':[1,2,3,4],'decoded_hex':b'fragment'.hex(),'vocab_size':100,'eligible_vocab_size':90,
+             'helper':'sqwdreamer-tokenizer-v1','model_name':'fixture','pool_policy':'fixture','tokenizer_identity':'identity-v1'}
+        encoded={'encoded_ids':[1,2,3,4],'ordinary_only':True,'tokenizer_identity':'identity-v1'}
+        settings={'tokenizer_command':['helper','package']}
+        with patch('sqwdreamer.token_seeds.invoke',side_effect=[raw,encoded]):
+            value=sample(settings,1,4)
+        self.assertTrue(value['eligible'])
+        self.assertTrue(value['ids_preserved_in_isolated_text'])
+        self.assertFalse(value['exact_prompt_token_insertion'])
+        encoded['ordinary_only']=False
+        with patch('sqwdreamer.token_seeds.invoke',side_effect=[raw,encoded]) as invoke:
+            value=sample(settings,1,4)
+        self.assertFalse(value['eligible'])
+        self.assertEqual(invoke.call_count,2)
+
+    def test_native_token_seed_encoding_and_identity_change(self):
+        from sqwdreamer.token_seeds import sample
+        raw={'sampled_ids':[1,2,3,4],'decoded_hex':'ff','vocab_size':100,'eligible_vocab_size':90,
+             'helper':'sqwdreamer-tokenizer-v1','model_name':'fixture','pool_policy':'fixture','tokenizer_identity':'old'}
+        encoded={'encoded_ids':[9],'ordinary_only':True,'tokenizer_identity':'old'}
+        with patch('sqwdreamer.token_seeds.invoke',side_effect=[raw,encoded]):value=sample({'tokenizer_command':['helper','package']},1,4)
+        self.assertTrue(value['utf8_replaced'])
+        self.assertFalse(value['ids_preserved_in_isolated_text'])
+        encoded['tokenizer_identity']='changed'
+        with patch('sqwdreamer.token_seeds.invoke',side_effect=[raw,encoded]),self.assertRaises(ValueError):
+            sample({'tokenizer_command':['helper','package']},1,4)
+
     def test_privacy_checker_distinguishes_wildcard_from_internal_address(self):
         from scripts.check_public import issues
         self.assertEqual(issues('worker.py','host="0.0.0.0"'),[])
