@@ -1,0 +1,8 @@
+{
+  "host": "USER@GPU_HOST",
+  "checkout": "/PATH/TO/REVIEW_CHECKOUT",
+  "storage": "/PATH/TO/REMOTE_STUDY_STORE",
+  "remote_exports": "/PATH/TO/REMOTE_INSPECTION_EXPORTS",
+  "local_exports": "../exports/gpu",
+  "python": "python3"
+}

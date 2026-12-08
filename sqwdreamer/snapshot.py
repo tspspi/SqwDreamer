@@ -18,6 +18,14 @@ def redact(value):
     return value
 
 
+def study_runs(store,study):
+    row=store.db.execute('SELECT value FROM meta WHERE key=?',('study:'+study,)).fetchone()
+    if not row:raise ValueError('unknown study: '+study)
+    runs=list(dict.fromkeys(slot['run'] for slot in json.loads(row[0])['slots'].values()))
+    if not runs:raise ValueError('study has no allocated runs yet')
+    return runs
+
+
 def capture(store,rids,output,max_artifact_bytes=536870912):
     if not store.readonly:raise ValueError('snapshots require a read-only store transaction')
     rids=list(dict.fromkeys(rids))
@@ -55,6 +63,15 @@ def capture(store,rids,output,max_artifact_bytes=536870912):
                         if value.get(key):
                             value[key]=canonical(redact(json.loads(value[key])))
                     target.execute('INSERT INTO '+name+' VALUES('+','.join('?' for _ in value)+')',list(value.values()))
+            manifest['studies']={}
+            for row in store.db.execute("SELECT key,value FROM meta WHERE key LIKE 'study:%'"):
+                value=json.loads(row['value'])
+                selected={key:slot for key,slot in value.get('slots',{}).items() if slot['run'] in rids}
+                if not selected:continue
+                partial=len(selected)!=len(value['slots'])
+                value.update(slots=selected,snapshot_partial_study=partial)
+                target.execute('INSERT INTO meta VALUES(?,?)',(row['key'],canonical(redact(value))))
+                manifest['studies'][row['key'][6:]]={'partial':partial,'allocated_slots':len(selected)}
             target.commit()
         finally:target.close()
         used=0

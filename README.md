@@ -61,6 +61,22 @@ on the original host using its retained native assets and frozen coordinator.
 The copied database can be opened locally with `inspect`, `browse`, `search` and
 `report`, using the snapshot directory as `--storage`.
 
+For repeated remote collection, copy `profiles/fetch.example.json` into ignored
+`local/` and fill in the SSH host, remote review checkout, study storage and
+export directories. Use your existing SSH access; the helper installs nothing.
+
+```sh
+python3.11 scripts/fetch_snapshot.py --config local/fetch.json --study STUDY_ID
+```
+
+Each call captures all allocated rounds in that study, downloads only the
+completed inspection bundle and checks its file set and SHA-256 hashes before
+publishing a fresh local directory. `--runs RUN_ID ...` selects individual runs
+instead. The remote review checkout must contain the snapshot command; it can
+be separate from the frozen coordinator running an experiment. A study snapshot
+includes its allocated-slot metadata; a run-only subset explicitly marks a
+partial study. Fetching does not renew, stop or restart an experiment.
+
 An expired wall-time allocation can be explicitly renewed with
 `resume --allocation-seconds N`. This records a new allocation and keeps frozen
 configuration, dataset membership and previous token charges unchanged. It never

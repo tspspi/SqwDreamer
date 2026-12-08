@@ -89,7 +89,10 @@ def main(argv=None):
             p.add_argument('--mode',choices=('lora','ara','full'))
     for name in ('resume','reevaluate','inspect','browse','report','compare','snapshot','export-dataset','replay-selection','annotate','diagnose','search','estimate'):
         p=sub.add_parser(name);p.add_argument('--storage',default='runs')
-        if name in ('report','compare','snapshot'):
+        if name=='snapshot':
+            source=p.add_mutually_exclusive_group(required=True)
+            source.add_argument('--runs',nargs='+');source.add_argument('--study')
+        elif name in ('report','compare'):
             p.add_argument('--runs',nargs='+',required=True)
         else:
             p.add_argument('--run',required=True)
@@ -188,8 +191,8 @@ def main(argv=None):
                 elif args.command=='report':result=reporting.report(store,args.runs,args.output or str(store.root/'review'))
                 elif args.command=='compare':result=[reporting.summarize(store,rid) for rid in args.runs]
                 elif args.command=='snapshot':
-                    from .snapshot import capture
-                    result=capture(store,args.runs,args.output)
+                    from .snapshot import capture,study_runs
+                    result=capture(store,study_runs(store,args.study) if args.study else args.runs,args.output)
                 elif args.command=='export-dataset':result=Engine(store,args.run).export()
                 elif args.command=='replay-selection':
                     from .selection import decide

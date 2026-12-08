@@ -10,7 +10,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 78 local tests
+Status reconciled against the implementation on 8 December 2026: 79 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.
@@ -20,6 +20,7 @@ runs do not establish native model quality or hardware capacity.
 - [x] Implement and test cumulative LoRA dataset refit with prior-batch hashes, deduplication and strand isolation; distinguish it from optimizer continuation.
 - [x] Test read-only inspection/search while the coordinator holds its writer lock.
 - [x] Export scoped, checksummed inspection snapshots during an active writer transaction, retaining pending requests, datasets, text receipts/logs and HTML; exclude native model assets and credential files, and mark separately observed/truncated artifacts.
+- [x] Fetch a whole allocated study or selected runs over existing SSH access; preserve scoped study metadata and verify the downloaded file set/checksums before publishing locally. Exercise this against a live remote writer without changing its coordinator source.
 - [x] Archive the pinned coordinator source for new runs and verify it before run-level resume/diagnosis/export/replay after a checkout update; refuse changed snapshots.
 - [x] Preserve the original working directory during saved-source recovery and test that both coordinator and Python job workers avoid importing a different checkout; support native `path_base: "cwd"` within the isolated artifact root.
 - [x] Resume a recognized unfinished study under its verified saved coordinator before acquiring the writer lock; test that completed inference is not repeated. This preserves the original coordinator rather than migrating its semantics.

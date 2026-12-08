@@ -42,6 +42,10 @@ class ConfigTests(Workspace):
         from sqwdreamer.snapshot import capture
         engine=self.engine({'episodes':1});engine.collect()
         other=engine.store.create(self.config({'experiment':'unrelated'}))
+        state={'id':'fixture-study','slots':{'0':{'run':engine.rid},'1':{'run':other}}}
+        with engine.store.db:engine.store.db.execute('INSERT INTO meta VALUES(?,?)',('study:fixture-study',canonical(state)))
+        from sqwdreamer.snapshot import study_runs
+        self.assertEqual(study_runs(engine.store,'fixture-study'),[engine.rid,other])
         root=engine.store.root/engine.rid
         (root/'native-output').mkdir();(root/'native-output/weights.sqw').write_bytes(b'NEVER COPY MODEL DATA')
         (root/'native-output/disguised.json').write_text('{"weight":"NEVER COPY MODEL DATA"}')
@@ -63,6 +67,9 @@ class ConfigTests(Workspace):
             self.assertEqual(copied.run(engine.rid)['reserved'],10)
             self.assertEqual(copied.db.execute("SELECT status FROM requests WHERE key='pending'").fetchone()[0],'running')
             with self.assertRaises(ValueError):copied.run(other)
+            state=json.loads(copied.db.execute("SELECT value FROM meta WHERE key='study:fixture-study'").fetchone()[0])
+            self.assertTrue(state['snapshot_partial_study'])
+            self.assertEqual(list(state['slots']),['0'])
         finally:copied.close()
         self.assertTrue(result['inspection_only'])
         self.assertEqual(engine.store.run(engine.rid)['stage'],'later')
