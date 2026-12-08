@@ -10,7 +10,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 48 local tests
+Status reconciled against the implementation on 8 December 2026: 50 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.
@@ -26,6 +26,7 @@ runs do not establish native model quality or hardware capacity.
 - [x] Mechanically exercise sequential owned parent/candidate evaluation and cleanup; retain resource-guard failures separately.
 - [x] Requalify the corrected training/chat serialization and native causal-mask/EOS audit on the actual native loader for both variants (one authored fixture each; not an audit of every generated row).
 - [x] Reject unchanged reformulations and require a separate fresh-context equivalence review before blind solving; record selector policy v2 and all review evidence.
+- [x] Give copied reformulations one explicitly bounded wording-repair attempt and skip solution-critic calls after failed blind checks; retain the rejected attempt and its reason.
 - [x] Run a bounded real independent selector diagnostic on the abliterated endpoint with label-separated authored questions, sealed predictions and full failure evidence; this small check does not qualify selector accuracy.
 - [ ] Resolve the observed unchanged-reformulation rejection and qualify accepted selections on a broader independent diagnostic before scaling useful-topic learning.
 - [ ] Qualify the complete collected-batch -> native update -> cold evaluation -> recorded decision path using the current implementation.

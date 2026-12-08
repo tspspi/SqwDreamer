@@ -220,6 +220,31 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_copied_reformulation_gets_one_explicit_repair(self):
+        engine=self.engine()
+        question='What is 4 + 8?'
+        answers=[{'question':question,'preserved':True,'mapping':'unchanged'},
+                 {'question':'Compute 4 + 8.','preserved':True,'mapping':'same sum'}]
+        replies=[{'finish_reason':'stop','final':canonical(answer),'request_key':str(i)} for i,answer in enumerate(answers)]
+        with patch.object(engine,'request',side_effect=replies) as request:
+            value=engine.control(0,'reformulator',canonical({'question':question}))
+        self.assertEqual(value,answers[1])
+        repair=json.loads(request.call_args_list[1].args[2])
+        self.assertEqual(repair['original_input'],{'question':question})
+        self.assertIn('copied',repair['error'])
+        self.assertIn('Copying',repair['repair'])
+
+    def test_failed_reformulation_does_not_spend_critic_calls(self):
+        engine=self.engine({'episodes':1})
+        original=engine.control
+        def control(number,role,content,branch=0,bucket='collection'):
+            if role=='reformulator':return None
+            return original(number,role,content,branch,bucket)
+        with patch.object(engine,'control',side_effect=control):engine.collect()
+        count=engine.store.db.execute("SELECT count(*) FROM requests WHERE run_id=? AND role IN ('critic','blind_solver','reformulation_critic')",(engine.rid,)).fetchone()[0]
+        self.assertEqual(count,0)
+        self.assertIsNone(engine.store.episode(engine.rid,0)['decision']['selected'])
+
     def test_saved_source_resume_after_framework_change_and_tamper_refusal(self):
         import subprocess,sys
         from sqwdreamer.recovery import verify
