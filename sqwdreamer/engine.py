@@ -178,7 +178,12 @@ class Engine:
             if index >= len(items):
                 raise Halt('supplied question source exhausted')
             q = items[index]
-            return {'strategy':'supplied','source_hash':digest(items),'source_index':index,'seed':value_seed}, q
+            from .quarantine import origin,ORIGIN_KEYS
+            if not isinstance(q,dict) or set(q)-SCHEMAS['proposer']-ORIGIN_KEYS:
+                raise Halt('supplied question contains unsupported fields; answer labels are not discovery inputs')
+            provenance=origin(q)
+            q={key:value for key,value in q.items() if key not in ORIGIN_KEYS}
+            return {'strategy':'supplied','source_hash':digest(items),'source_index':index,'seed':value_seed,'origin':provenance}, q
         rng = random.Random(value_seed)
         if settings['strategy']=='random_tokens_text':
             from .token_seeds import sample
@@ -208,13 +213,14 @@ class Engine:
         if self.cfg.get('purpose')=='evaluation':raise Halt('evaluation-only runs cannot collect training experiences')
         if self.cfg.get('purpose')=='observation':return self.observe()
         self.store.state(self.rid,'collecting')
-        protected = set()
+        from .quarantine import Boundary
+        protected=Boundary(self.cfg['evaluation'].get('overlap_policy','exact'),self.cfg['evaluation'].get('overlap_threshold',0.8),self.cfg['evaluation'].get('overlap_min_tokens',12))
         for field in ('suite','quarantine','approval_questions'):
             path = self.cfg['evaluation'].get(field)
             if path:
                 for line in Path(path).read_text().splitlines():
                     if line.strip():
-                        protected.add(' '.join(strict_json(line)['question'].split()).casefold())
+                        protected.add(strict_json(line))
         seen = set()
         for number in range(self.cfg['episodes']):
             self.check_limits()
@@ -232,7 +238,8 @@ class Engine:
                 ep['decision'] = {'selected':None,'reason':'invalid_question_or_abstention'}
             else:
                 normalized = ' '.join(q['question'].split()).casefold()
-                if normalized in protected or normalized in seen:
+                ep['eligibility']=protected.check(q['question'],ep['seed'].get('origin'))
+                if not ep['eligibility']['allow'] or normalized in seen:
                     ep['decision'] = {'selected':None,'reason':'protected_or_duplicate_question'}
                 seen.add(normalized)
             if ep['decision']:

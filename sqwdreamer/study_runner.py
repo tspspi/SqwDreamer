@@ -24,6 +24,10 @@ def identifier(cfg):
         base=digest([base,'managed_initial_worker',server,{p:cfg['_input_hashes'].get(p) for p in server.values()}])[:20]
     if cfg['selection'].get('review_all') or cfg['selection']['support']!=3:
         base=digest([base,'selection',cfg['selection']])[:20]
+    if cfg['evaluation'].get('overlap_policy','exact')!='exact':
+        boundary={key:cfg['evaluation'][key] for key in ('overlap_policy','overlap_threshold','overlap_min_tokens')}
+        protected={field:cfg['_input_hashes'].get(cfg['evaluation'].get(field)) for field in ('suite','quarantine','approval_questions')}
+        base=digest([base,'quarantine',boundary,protected])[:20]
     if cfg['evaluation']['decision']=='self_approval':
         from .approval import policy
         return digest([base,'self_approval',policy(cfg),cfg['_input_hashes'].get(cfg['evaluation'].get('approval_questions') or cfg['evaluation']['suite'])])[:20]

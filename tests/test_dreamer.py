@@ -38,6 +38,36 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_quarantine_blocks_numeric_templates_and_declared_ancestry_without_disclosing_text(self):
+        from sqwdreamer.quarantine import Boundary
+        protected='An ideal ohmic resistor of 8 ohms has a constant voltage of 24 volts across it. What is the steady current through it, in amperes?'
+        candidate=protected.replace('8 ohms','9 ohms').replace('24 volts','27 volts')
+        boundary=Boundary('template_similarity')
+        boundary.add({'question':protected,'id':0,'family':'protected-family','answer':'DO_NOT_DISCLOSE'})
+        result=boundary.check(candidate)
+        self.assertFalse(result['allow']);self.assertEqual(result['reason'],'numeric_template')
+        self.assertNotIn(protected,canonical(result));self.assertNotIn('DO_NOT_DISCLOSE',canonical(result))
+        self.assertFalse(boundary.check('An otherwise unrelated question',{'ancestors':['0']})['allow'])
+        self.assertTrue(boundary.check('An ideal capacitor stores charge. How much energy is stored?')['allow'])
+        exact=Boundary();exact.add({'question':protected})
+        self.assertTrue(exact.check(candidate)['allow'])
+
+    def test_supplied_origin_is_quarantined_before_any_model_call(self):
+        from sqwdreamer.study_runner import identifier
+        questions=self.root/'questions.jsonl';suite=self.root/'protected.jsonl'
+        atomic(questions,canonical({'question':'What is 4 + 8?','domain':'fixture','answer_kind':'integer','abstain':False,'id':'child','ancestors':['protected-parent']})+'\n',raw=True)
+        atomic(suite,canonical({'question':'PROTECTED TEXT MUST NOT ENTER REQUESTS','answer':'DO_NOT_DISCLOSE','answer_kind':'integer','id':'protected-parent'})+'\n',raw=True)
+        engine=self.engine({'episodes':1,'seeding':{'strategy':'supplied','questions_file':str(questions)},'evaluation':{'suite':str(suite),'overlap_policy':'template_similarity'}})
+        legacy=json.loads(canonical(engine.cfg));legacy['evaluation']['overlap_policy']='exact'
+        self.assertNotEqual(identifier(engine.cfg),identifier(legacy))
+        with patch.object(FakeBackend,'generate') as calls:engine.collect()
+        calls.assert_not_called()
+        episode=engine.store.episode(engine.rid,0)
+        self.assertEqual(episode['seed']['origin']['ancestors'],['protected-parent'])
+        self.assertFalse(episode['eligibility']['allow'])
+        self.assertNotIn('PROTECTED TEXT',canonical(episode))
+        self.assertEqual(engine.store.db.execute('SELECT count(*) FROM requests').fetchone()[0],0)
+
     def test_snapshot_while_writer_active_preserves_transaction_and_excludes_assets(self):
         from sqwdreamer.snapshot import capture
         engine=self.engine({'episodes':1});engine.collect()

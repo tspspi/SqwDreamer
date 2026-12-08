@@ -145,6 +145,17 @@ Discovery verifies the advertised model ID. An operator-pinned artifact
 fingerprint records provenance; `/v1/models` alone does not attest weight bytes.
 Generated domains are model-proposed labels, not independent classifications.
 
+Protected suites use exact-question exclusion by default. For a useful-topic
+pilot, enable `evaluation.overlap_policy: "template_similarity"` to also exclude
+matching numeric templates, high three-token-shingle overlap and shared declared
+family/template/ancestry identifiers. `overlap_threshold` defaults to 0.8 and
+`overlap_min_tokens` to 12. This conservative lexical check can overexclude and
+cannot prove semantic independence. Rejections retain the rule, score and a
+protected-question hash; protected text and labels never enter model requests.
+Supplied question rows may include `id`, `family`, `template_id` and `ancestors`
+(identifier strings). These move to seed provenance and stay out of solver and
+training inputs. Do not put answer labels in a discovery question file.
+
 For a separate worker owned by the experiment, copy
 `profiles/native-raw-server.example.json` into ignored local configuration, set
 the package, optional native authentication, resource ceilings and an unused

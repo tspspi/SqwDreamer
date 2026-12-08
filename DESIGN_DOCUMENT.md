@@ -464,6 +464,13 @@ for transfer. Without independent scoring, report consistency and costs; mark
 independent accuracy/improvement unknown and disable independent qualification.
 The opt-in self-approval experiment below may still advance its own lineage.
 
+The optional `template_similarity` boundary currently compares exact text,
+numeric-masked token templates and three-token shingles, plus declared question,
+family, template and ancestor identifiers. It returns only a decision and hashed
+protected reference. Supplied origin metadata is recorded separately from clean
+question text. This is a conservative development guard; latent semantic overlap,
+undeclared ancestry and full problem-family qualification still require review.
+
 Evaluate candidate, parent and M0 on identical fresh items with one attempt and
 the same reasoning setting and total generated-token cap. Report truncation,
 latency, tokens, retention and invalid responses separately. Use paired family

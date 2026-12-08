@@ -19,6 +19,7 @@ DEFAULTS = {
     "training": {"mode": "lora", "target": "final_with_derivation", "min_examples": 16,
                  "max_supervised_tokens": 32768, "recipe": {}, "label_inspector": None, "require_mask_audit": True},
     "evaluation": {"suite": None, "quarantine": None, "decision": "report_only", "max_tokens": 1024, "source_run": None,
+                   "overlap_policy": "exact", "overlap_threshold": 0.8, "overlap_min_tokens": 12,
                    "approval_threshold": 0.8, "approval_questions": None, "approval_repeats": 1, "approval_source": "configured",
                    "approval_rubric": "Approve only a clear improvement in correctness, valid reasoning and completeness over the parent. A tie or an unverifiable claim is uncertain.",
                    "minimum_gain": 0.01, "bootstrap_draws": 10000},
@@ -209,6 +210,12 @@ def load(path):
         for key in source:source[key]=str((path.parent/source[key]).resolve())
     if cfg['study']['cumulative_datasets'] and cfg['study']['continuation']!='cumulative_refit':
         raise ValueError('inherited data requires explicit cumulative_refit semantics')
+    if cfg['evaluation']['overlap_policy'] not in ('exact','template_similarity'):
+        raise ValueError('unsupported overlap_policy')
+    threshold=cfg['evaluation']['overlap_threshold'];minimum=cfg['evaluation']['overlap_min_tokens']
+    if type(threshold) not in (int,float) or not math.isfinite(threshold) or not 0<threshold<=1:
+        raise ValueError('overlap_threshold must lie in (0,1]')
+    if type(minimum) is not int or minimum<3:raise ValueError('overlap_min_tokens must be at least three')
     for key in ("suite", "quarantine", "approval_questions"):
         if cfg["evaluation"][key]:
             cfg["evaluation"][key] = str((path.parent / cfg["evaluation"][key]).resolve())
