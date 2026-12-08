@@ -25,10 +25,13 @@ def verify_owner(owner):
         raise RuntimeError('worker executable changed; inspect ownership manually')
     if file_hash(owner['config'])!=owner['config_sha256']:
         raise RuntimeError('worker configuration changed; inspect ownership manually')
+    for path,expected in owner.get('adapter_files',{}).items():
+        if file_hash(path)!=expected:
+            raise RuntimeError('owned worker adapter identity changed')
     return True
 
 
-def start(binary,config,state,timeout=60):
+def start(binary,config,state,timeout=60,lora_options=None):
     import fcntl
     state=Path(state).resolve();state.mkdir(parents=True,exist_ok=True)
     with open(state/'control.lock','a') as lock:
@@ -38,13 +41,25 @@ def start(binary,config,state,timeout=60):
             owner=json.loads(owner_file.read_text())
             if str(Path(binary).resolve())!=owner['binary'] or str(Path(config).resolve())!=owner['config']:
                 raise RuntimeError('owned worker does not match the requested binary/configuration')
+            expected_options=str(Path(lora_options).resolve()) if lora_options else None
+            if owner.get('lora_options')!=expected_options:
+                raise RuntimeError('owned worker adapter selection differs')
             if verify_owner(owner):return dict(owner,reused=True)
             raise RuntimeError('previous owned worker exited; retain its evidence and use a new state directory')
+        if (state/'launch-intent.json').exists():
+            raise RuntimeError('worker launch intent has no owner receipt; reconcile before launching another process')
         binary=Path(binary).resolve();config=Path(config).resolve()
         if not binary.is_file() or not binary.name.startswith('streamyqwen-serve'):
             raise ValueError('worker must invoke an explicit native server executable')
         native=json.loads(config.read_text())
-        check=subprocess.run([str(binary),'--config',str(config),'--check-config'],capture_output=True,text=True,timeout=30)
+        argv=[str(binary),'--config',str(config)]
+        adapter_files={}
+        if lora_options:
+            from .native import adapter_manifest
+            lora_options=Path(lora_options).resolve()
+            adapter_files=adapter_manifest(lora_options,lora_options.parent)
+            argv+=['--lora-options',str(lora_options)]
+        check=subprocess.run(argv+['--check-config'],capture_output=True,text=True,timeout=30)
         atomic(state/'check-config.json',{'returncode':check.returncode,'stdout':check.stdout,'stderr':check.stderr})
         if check.returncode:raise ValueError('native server configuration refused; inspect check-config receipt')
         host=native.get('host','127.0.0.1')
@@ -68,8 +83,9 @@ def start(binary,config,state,timeout=60):
             atomic(secret_path,secret,raw=True)
             secret_path.chmod(0o600)
             model['bearer_token_file']=str(secret_path)
+        atomic(state/'launch-intent.json',{'argv':argv,'binary_sha256':file_hash(binary),'config_sha256':file_hash(config),'time':time.time()})
         with open(state/'stdout.log','ab') as out,open(state/'stderr.log','ab') as err:
-            child=subprocess.Popen([str(binary),'--config',str(config)],stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
+            child=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
         identity=None
         for _ in range(20):
             identity=process_identity(child.pid)
@@ -79,7 +95,8 @@ def start(binary,config,state,timeout=60):
         if not identity:raise RuntimeError('native worker exited before ownership could be recorded')
         owner={'pid':child.pid,'process_identity':identity,'binary':str(binary),'config':str(config),
                'binary_sha256':file_hash(binary),'config_sha256':file_hash(config),'started':time.time(),
-               'state':str(state),'owned':True,'ready':False}
+               'state':str(state),'owned':True,'ready':False,'adapter_files':adapter_files,
+               'lora_options':str(lora_options) if lora_options else None}
         atomic(owner_file,owner)
         deadline=time.monotonic()+timeout
         while time.monotonic()<deadline:
@@ -122,9 +139,10 @@ def main():
     sub=parser.add_subparsers(dest='command',required=True)
     begin=sub.add_parser('start');begin.add_argument('--binary',required=True);begin.add_argument('--config',required=True)
     begin.add_argument('--state',required=True);begin.add_argument('--timeout',type=int,default=60)
+    begin.add_argument('--lora-options')
     end=sub.add_parser('stop');end.add_argument('--state',required=True)
     args=parser.parse_args()
-    value=start(args.binary,args.config,args.state,args.timeout) if args.command=='start' else stop(args.state)
+    value=start(args.binary,args.config,args.state,args.timeout,args.lora_options) if args.command=='start' else stop(args.state)
     print(json.dumps(value))
 
 

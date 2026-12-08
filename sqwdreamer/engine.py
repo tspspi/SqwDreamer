@@ -49,7 +49,7 @@ class Engine:
         if 'enable_thinking' in self.cfg['roles'][role]:
             settings['enable_thinking']=self.cfg['roles'][role]['enable_thinking']
         model = self.cfg['roles'][role]['model']
-        key = digest([self.rid,number,role,branch,content,settings,model,bucket])
+        key = digest([self.rid,number,role,branch,content,settings,model,self.cfg['models'][model],bucket])
         row = self.store.db.execute('SELECT * FROM requests WHERE key=?',(key,)).fetchone()
         if row and row['status'] == 'done':
             return strict_json(row['reply'])
@@ -85,6 +85,9 @@ class Engine:
             request_seed = seed(self.cfg['master_seed'],self.cfg['experiment'],self.cfg['generation'],number,role,branch,count)
             try:
                 client = self.clients.setdefault(model,backend.backend(self.cfg,role))
+                if hasattr(client,'timeout'):
+                    remaining=self.cfg['limits']['wall_seconds']-(time.time()-self.store.run(self.rid)['created'])
+                    client.timeout=max(.1,min(self.cfg['limits']['timeout_seconds'],remaining))
                 if key not in getattr(self,'verified_requests',set()):
                     # Check discovery once per model per coordinator session, including resumes.
                     if not hasattr(self,'verified_models'):self.verified_models=set()

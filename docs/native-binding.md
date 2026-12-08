@@ -64,6 +64,11 @@ and per-asset SHA-256 pins. Resolve those paths against the options-file directo
 and verify pins; do not assume paths are absolute or strip provenance fields.
 Native exit 75 with a durable paused event and nonempty exported assets can be a
 successful bounded update. A pause without an exported candidate is incomplete.
+The framework's optional `candidate_server` recipe starts independently owned
+parent and candidate workers in sequential passes with matching native settings.
+The candidate uses its actual exported options via `--lora-options`. Ownership,
+adapter hashes, startup receipts, predictions and cleanup are recorded. Native
+resource stops remain failures; startup alone is not a scored quality result.
 
 ## ARA
 

@@ -24,7 +24,7 @@ DEFAULTS = {
     "study": {"family": "topic_learning", "class": "guided_learning", "strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}}},
 }
 MODEL_KEYS = {"url", "model", "variant", "fingerprint", "bearer_token_env", "bearer_token_file", "package", "candidate_url", "candidate_model", "metadata_files"}
-RECIPE_KEYS = {"validate", "plan", "train", "resume", "receipt", "output_options", "gpu_required", "native_binary_sha256"}
+RECIPE_KEYS = {"validate", "plan", "train", "resume", "receipt", "output_options", "gpu_required", "native_binary_sha256", "candidate_server"}
 
 
 def merge(default, given, prefix=""):
@@ -82,6 +82,11 @@ def load(path):
         if name in recipe and (not isinstance(recipe[name], list) or not recipe[name] or
                                not all(isinstance(v, str) for v in recipe[name])):
             raise ValueError("native commands must be nonempty argument arrays")
+    if recipe.get('candidate_server'):
+        server=recipe['candidate_server']
+        if not isinstance(server,dict) or set(server)!={'binary','config'}:
+            raise ValueError('candidate_server requires native binary and template config paths')
+        for key in ('binary','config'):server[key]=str((path.parent/server[key]).resolve())
     if cfg["execution"]["backend"] not in ("auto", "cpu", "gpu"):
         raise ValueError("execution.backend must be auto, cpu or gpu")
     if set(cfg["roles"]) - set(ROLES):

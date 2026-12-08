@@ -90,11 +90,17 @@ If the coordinator loses contact with a possibly active job, it refuses to launc
 another copy. Resume reuses frozen command/resource plans and reconciles receipts.
 An unsuccessful job requires inspection rather than an automatic training retry.
 
-Automatic model transitions, worker scheduling, native checkpoint resume,
+Automatic model transitions, native checkpoint resume,
 independent promotion gates, full fine-tuning, reasoning-plus-final export and
 native token/activation-noise bindings remain unqualified or unimplemented.
-The current evaluator requires a separately cold-loaded candidate endpoint; it
-will not pretend that the original endpoint is a newly trained candidate.
+The evaluator can use explicitly supplied candidate endpoints or a native recipe's
+`candidate_server: {"binary": "/PATH/TO/streamyqwen-serve", "config": "../local/evaluation-template.json"}`.
+The latter starts isolated parent/candidate workers sequentially, with identical
+native template settings and distinct model identities, passing the candidate's
+actual `--lora-options` through SQW. It verifies ownership, records cold-load
+receipts, and stops its workers after each pass. The template must reserve two
+adjacent unused ports. A resource-guard stop remains a failed/incomplete evaluation;
+it never becomes a positive promotion decision. Shared endpoints are untouched.
 `--self-approval` records the selected policy, but autonomous self-approved lineage
 advancement is not yet implemented. Full training currently refuses explicitly.
 Resource discovery supplies host RAM reserves and GPU inventory; a GPU inventory
@@ -192,6 +198,8 @@ endpoints and bootstraps independent strands; it refuses an independent-replicat
 interval for a single strand. Selected examples do not establish population
 prevalence. These exploratory intervals are unadjusted. Confirmatory trend tests,
 paired condition contrasts and multiplicity handling remain on the plan.
+Reported native generation counts are separate from pessimistic budget charges
+for failed/uncertain requests. Costs per accepted example include those charges.
 
 ## Keep deployment details and results private
 

@@ -1,0 +1,71 @@
+"""Cold evaluation with separately owned, identically configured native workers."""
+import json
+import secrets
+from pathlib import Path
+from .util import atomic, digest, file_hash
+from . import workers
+from .engine import Halt
+
+
+def prepare_evaluation(engine,roles=('parent','candidate')):
+    cfg,store,rid=engine.cfg,engine.store,engine.rid
+    native=cfg['training']['recipe'].get('candidate_server')
+    if not native:return None
+    model=cfg['models'][cfg['roles']['solver']['model']]
+    options=store.root/rid/'native-output/adapters/lora-options.json'
+    if not options.is_file():raise Halt('candidate options missing before cold evaluation')
+    base=json.loads(Path(native['config']).read_text())
+    # These are new worker configs; the source template and every deployed config stay untouched.
+    if not isinstance(base.get('port'),int) or not 1<=base['port']<65535:
+        raise Halt('evaluation template must reserve two adjacent unused ports')
+    owners=[]
+    references={}
+    root=store.root/rid/'evaluation-workers'
+    root.mkdir(exist_ok=True)
+    for role in roles:
+        offset=0 if role=='parent' else 1
+        role_root=root/role;role_root.mkdir(exist_ok=True)
+        native_config=role_root/'server.json'
+        if not native_config.exists():
+            value=dict(base,model=model['package'],model_id=f'dreamer-{role}-{rid}',port=base['port']+offset,
+                       bearer_token=secrets.token_urlsafe(32))
+            # Adapter selection belongs to the explicit native options argument, exactly once.
+            for key in ('lora','ara','steering'):value.pop(key,None)
+            atomic(native_config,value)
+        value=json.loads(native_config.read_text())
+        pointer=role_root/'active-state.json'
+        state=Path(json.loads(pointer.read_text())['path']) if pointer.exists() else role_root/'state'
+        if (state/'owner.json').exists():
+            previous=json.loads((state/'owner.json').read_text())
+            if not workers.verify_owner(previous):
+                # Retain old owner/logs and use a new session directory rather than replacing evidence.
+                number=1
+                while (role_root/f'state-{number}').exists():number+=1
+                state=role_root/f'state-{number}'
+        atomic(pointer,{'path':str(state)})
+        owner=workers.start(native['binary'],native_config,state,60,options if role=='candidate' else None)
+        owners.append(owner)
+        store.payload(rid,'evaluation-worker-launch.json',{'owners':owners})
+        host=value.get('host','127.0.0.1')
+        if host in ('0.0.0.0','::'):host='127.0.0.1'
+        references[role]={'url':f'http://{host}:{value["port"]}','model':value['model_id'],
+                          'variant':model.get('variant'),'fingerprint':digest([model['fingerprint'],owner['adapter_files'],owner['binary_sha256']]),
+                          'bearer_token_file':str(Path(owner['state'])/'owned-worker.token')}
+    result={'references':references,'owners':owners,'cold_reload_verified':True,'native_options_sha256':file_hash(options),
+            'scope':'native startup admitted the full adapter list on an isolated candidate; this is not evidence of improvement'}
+    store.payload(rid,'evaluation-worker-receipt.json',result)
+    store.event(rid,'evaluation_workers_ready',result)
+    return result
+
+
+def close_evaluation(engine,receipt):
+    outcomes=[]
+    for owner in reversed(receipt['owners']):
+        try:
+            outcomes.append(workers.stop(owner['state']))
+        except (OSError,ValueError,RuntimeError) as error:
+            outcomes.append({'stopped':False,'state':owner['state'],'error':str(error)})
+    engine.store.payload(engine.rid,'evaluation-worker-cleanup.json',outcomes)
+    engine.store.event(engine.rid,'evaluation_workers_cleanup',outcomes)
+    if any(not outcome.get('stopped') for outcome in outcomes):
+        raise Halt('owned evaluation worker cleanup needs reconciliation; shared services were not signalled')

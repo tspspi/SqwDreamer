@@ -19,8 +19,10 @@ def paired(items,draws=10000,random_seed=1):
     point = macro(domains)
     rng = random.Random(random_seed)
     samples = sorted(macro([[rng.choice(families) for _ in families] for families in domains]) for _ in range(draws))
-    return {'items':len(items),'families':sum(len(f) for f in grouped.values()),'domains':len(grouped),'gain':point,
-            'interval':[samples[int(draws*.025)],samples[min(draws-1,int(draws*.975))]],
+    families=sum(len(f) for f in grouped.values())
+    interval=[samples[int(draws*.025)],samples[min(draws-1,int(draws*.975))]] if families>=2 else None
+    return {'items':len(items),'families':families,'domains':len(grouped),'gain':point,
+            'interval':interval,'uncertainty_limit':'fewer than two families' if families<2 else None,
             'wins':sum(i['candidate']>i['parent'] for i in items),'losses':sum(i['candidate']<i['parent'] for i in items),
             'scope':'within-run paired families; does not measure training-seed variation'}
 
@@ -85,42 +87,64 @@ def evaluate(engine):
         store.payload(rid,'evaluation.json',result)
         return result
     model=cfg['models'][cfg['roles']['solver']['model']]
-    if not model.get('candidate_url') or not model.get('candidate_model'):
+    managed_mode=bool(cfg['training']['recipe'].get('candidate_server'))
+    if not managed_mode and not (model.get('candidate_url') and model.get('candidate_model')):
         result={'independent_improvement':None,'reason':'candidate needs a separately cold-loaded resident endpoint; current explorer is not the candidate'}
         store.payload(rid,'evaluation.json',result)
         return result
-    # Candidate must be a distinct, explicitly configured native endpoint. No service is mutated here.
+    # Existing services remain untouched; managed references belong to isolated owned processes.
     from .backend import HTTPBackend
-    candidate=dict(model,url=model['candidate_url'],model=model['candidate_model'])
-    parent_client=HTTPBackend(model,cfg['limits']['timeout_seconds'])
-    candidate_client=HTTPBackend(candidate,cfg['limits']['timeout_seconds'])
-    candidate_client.probe();parent_client.probe()
+    from .lifecycle import prepare_evaluation,close_evaluation
     labels=[json.loads(line) for line in Path(suite).read_text().splitlines() if line.strip()]
-    results=[]
-    # Reuse the durable request/budget layer with separate role keys/model identities.
+    results=[{'id':item.get('id',number),'domain':item.get('domain','unknown'),'family':item.get('family',str(number))} for number,item in enumerate(labels)]
+    references={}
     original_model=cfg['roles']['blind_solver']['model']
-    parent_model=cfg['roles']['solver']['model']
+    original_cap=cfg['roles']['blind_solver']['max_tokens']
+    parent_model='__parent_evaluation__'
     candidate_name='__candidate_evaluation__'
-    cfg['models'][candidate_name]=candidate
+    cfg['roles']['blind_solver']['max_tokens']=cfg['evaluation']['max_tokens']
     try:
-        for number,item in enumerate(labels):
-            scores={}
-            for name,reference,client in [('parent',parent_model,parent_client),('candidate',candidate_name,candidate_client)]:
-                cfg['roles']['blind_solver']['model']=reference
+        for name,reference in (('parent',parent_model),('candidate',candidate_name)):
+            managed=None
+            try:
+                if managed_mode:
+                    try:
+                        managed=prepare_evaluation(engine,roles=(name,))
+                    except BaseException:
+                        partial=store.root/rid/'evaluation-worker-launch.json'
+                        if partial.exists():
+                            try:close_evaluation(engine,json.loads(partial.read_text()))
+                            except Exception as error:store.event(rid,'cleanup_needs_reconciliation',{'error':str(error)})
+                        raise
+                    selected=managed['references'][name]
+                else:
+                    selected=model if name=='parent' else dict(model,url=model['candidate_url'],model=model['candidate_model'])
+                references[name]=selected['fingerprint']
+                cfg['models'][reference]=selected
+                client=HTTPBackend(selected,cfg['limits']['timeout_seconds'])
+                client.probe()
                 engine.clients[reference]=client
-                reply=engine.request(-number-1,'blind_solver',json.dumps({'question':item['question']}),bucket='evaluation')
-                try:
-                    final=json.loads(reply['final'])
-                    scores[name]=int(reply['finish_reason']=='stop' and normalize(final['answer'],item['answer_kind'])==normalize(item['answer'],item['answer_kind']))
-                except (ValueError,KeyError,TypeError,ZeroDivisionError):
-                    scores[name]=0
-            results.append(dict(scores,id=item.get('id',number),domain=item.get('domain','unknown'),family=item.get('family',str(number))))
+                cfg['roles']['blind_solver']['model']=reference
+                for number,item in enumerate(labels):
+                    reply=engine.request(-number-1,'blind_solver',json.dumps({'question':item['question']}),bucket='evaluation')
+                    results[number][name+'_metadata']={'finish_reason':reply['finish_reason'],'generated_tokens':reply['generated_tokens'],
+                                                       'request_key':reply['request_key'],'seconds':reply['seconds']}
+                    try:
+                        final=json.loads(reply['final'])
+                        results[number][name]=int(reply['finish_reason']=='stop' and normalize(final['answer'],item['answer_kind'])==normalize(item['answer'],item['answer_kind']))
+                    except (ValueError,KeyError,TypeError,ZeroDivisionError):
+                        results[number][name]=0
+                        results[number][name+'_metadata']['invalid_answer']=True
+            finally:
+                if managed:close_evaluation(engine,managed)
     finally:
         cfg['roles']['blind_solver']['model']=original_model
-        del cfg['models'][candidate_name]
-        engine.clients.pop(original_model,None);engine.clients.pop(candidate_name,None)
+        cfg['roles']['blind_solver']['max_tokens']=original_cap
+        cfg['models'].pop(candidate_name,None);cfg['models'].pop(parent_model,None)
+        engine.clients.pop(parent_model,None);engine.clients.pop(candidate_name,None)
     result=paired(results,cfg['evaluation']['bootstrap_draws'],seed(cfg['master_seed'],'evaluation'))
-    result.update(pairs=results,suite_hash=digest(labels),cold_endpoint_contacted=True,automatic_promotion=False)
+    result.update(pairs=results,suite_hash=digest(labels),cold_endpoint_contacted=True,automatic_promotion=False,
+                  cold_reload_verified=managed_mode,references=references)
     store.payload(rid,'evaluation.json',result)
     store.state(rid,'evaluated')
     return result

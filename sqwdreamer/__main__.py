@@ -14,6 +14,12 @@ def execute(store,rid,until):
     engine=Engine(store,rid)
     try:
         stage=store.run(rid)['stage']
+        if until in ('train','evaluate') and engine.cfg['backend']!='fake':
+            recipe=engine.cfg['training']['recipe']
+            if not recipe.get('validate') or not recipe.get('train'):
+                raise Halt('native validate/train recipe required before allocating collection for a training run; use --until select for collection only')
+            if engine.cfg['training']['mode']=='full':
+                raise Halt('full fine-tuning binding is not qualified; no collection dispatched')
         if stage in ('planned','collecting'):
             engine.collect()
         if until=='select':

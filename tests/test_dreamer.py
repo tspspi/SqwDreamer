@@ -147,6 +147,14 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_worker_launch_intent_prevents_duplicate_fork(self):
+        from sqwdreamer.workers import start
+        state=self.root/'ambiguous-worker';state.mkdir()
+        atomic(state/'launch-intent.json',{'argv':['native-server']})
+        with patch('sqwdreamer.workers.subprocess.Popen') as launch:
+            with self.assertRaises(RuntimeError):start('/not/launched/streamyqwen-serve','missing.json',state)
+        launch.assert_not_called()
+
     def test_bare_condition_mismatch_cannot_resume_more_samples(self):
         engine=self.engine({'purpose':'observation','seeding':{'strategy':'unseeded'},
                             'study':{'class':'bare_continuation'},'roles':{'solver':{'input_mode':'raw'}}})
@@ -310,6 +318,24 @@ class RecoveryTests(Workspace):
 
 
 class ReportTests(Workspace):
+    def test_managed_evaluation_uses_distinct_refs_and_restores_roles(self):
+        from sqwdreamer.evaluation import evaluate
+        suite=self.root/'suite.jsonl'
+        suite.write_text(canonical({'question':'What is 2 + 3?','answer_kind':'integer','answer':'5','domain':'arithmetic','family':'addition'})+'\n')
+        engine=self.engine({'evaluation':{'suite':str(suite),'max_tokens':64,'bootstrap_draws':100},
+                            'training':{'recipe':{'candidate_server':{'binary':'native-serve','config':'native-config.json'}}}})
+        references={name:{'url':'http://localhost:12345','model':name,'fingerprint':name+'-fingerprint'} for name in ('parent','candidate')}
+        receipt={'references':references,'owners':[]}
+        original=json.loads(canonical(engine.cfg))
+        with (patch('sqwdreamer.lifecycle.prepare_evaluation',return_value=receipt),patch('sqwdreamer.lifecycle.close_evaluation') as cleanup,
+              patch.object(HTTPBackend,'probe',return_value={'fixture':True}),patch.object(HTTPBackend,'generate',FakeBackend.generate)):
+            result=evaluate(engine)
+        self.assertEqual(result['pairs'][0]['parent'],1)
+        self.assertEqual(result['pairs'][0]['candidate'],1)
+        self.assertTrue(result['cold_reload_verified'])
+        self.assertEqual(engine.cfg,original)
+        self.assertEqual(cleanup.call_count,2)
+
     def test_strand_drift_requires_replication_and_keeps_pairs(self):
         rows=[]
         for strand in range(3):
@@ -359,7 +385,8 @@ class ReportTests(Workspace):
         result=paired(rows,100)
         self.assertEqual(result['families'],1)
         self.assertEqual(result['gain'],1)
-        self.assertEqual(result['interval'],[1,1])
+        self.assertIsNone(result['interval'])
+        self.assertEqual(result['uncertainty_limit'],'fewer than two families')
 
 
 if __name__=='__main__':unittest.main()

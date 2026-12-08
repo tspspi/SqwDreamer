@@ -78,10 +78,15 @@ def summarize(store,rid):
     topics=Counter(ep['question']['domain'] for ep in episodes if isinstance(ep.get('question'),dict) and ep['question'].get('domain'))
     accepted=sum((ep.get('decision') or {}).get('selected') is not None for ep in episodes)
     source=cfg['models'][cfg['roles']['solver']['model']]
+    known=0
+    for row in store.db.execute("SELECT a.reply FROM attempts a JOIN requests r ON a.request_key=r.key WHERE r.run_id=? AND r.bucket='collection' AND a.status='done'",(rid,)):
+        value=json.loads(row[0]) if row[0] else {}
+        if type(value.get('generated_tokens')) is int:known+=value['generated_tokens']
     return {'run':rid,'experiment':cfg['experiment'],'generation':cfg['generation'],'variant':source.get('variant',source['model']),
             'model_fingerprint':source['fingerprint'],'status':run['status'],'stage':run['stage'],'reason':run['reason'],
             'episodes':len(episodes),'accepted':accepted,'acceptance_rate':accepted/len(episodes) if episodes else None,
-            'generated_tokens':run['used'],'evaluation_tokens':run['eval_used'],'reserved_tokens':run['reserved']+run['eval_reserved'],
+            'generated_tokens':known,'charged_generation_tokens':run['used'],'unknown_generation_charge':run['used']-known,
+            'evaluation_tokens':run['eval_used'],'reserved_tokens':run['reserved']+run['eval_reserved'],
             'generated_tokens_per_accepted':run['used']/accepted if accepted else None,'topics':dict(topics),'dispositions':dict(reasons),
             'seed_strategy':cfg['seeding']['strategy'],'seed_pool_hash':digest(cfg['seeding']),
             'decision_policy':cfg['evaluation']['decision'],'rubric':cfg['review']['rubric'],'simulated':cfg['backend']=='fake',
