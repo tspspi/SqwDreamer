@@ -1,5 +1,6 @@
 """Keep the coordinator implementation needed to resume a frozen run."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -37,6 +38,11 @@ def verify(root,expected):
 def resume_saved(root,rid,expected,arguments):
     """Use an intact saved package; its own workers inherit the same package root."""
     target=verify(Path(root)/rid,expected)
+    cfg=json.loads((Path(root)/rid/'config.json').read_text())
+    if digest(cfg)[:20]!=rid or cfg.get('_implementation')!=expected:
+        raise ValueError('saved coordinator configuration failed identity verification')
+    working=Path(cfg.get('_working_directory',str(Path.cwd())))
+    if not working.is_dir():raise ValueError('saved coordinator working directory is unavailable; explicit relocation is required')
     arguments=list(arguments)
     for flag in ('--storage','--labels','--config'):
         present=False
@@ -48,4 +54,7 @@ def resume_saved(root,rid,expected,arguments):
         if flag=='--storage' and not present and arguments[0]!='study-run':
             arguments.extend(['--storage',str(Path(root).resolve())])
     print('Resuming with the verified saved coordinator implementation.',file=sys.stderr)
-    return subprocess.run([sys.executable,'-m','sqwdreamer',*arguments],cwd=target).returncode
+    environment=dict(os.environ)
+    environment['PYTHONPATH']=str(target)+(os.pathsep+environment['PYTHONPATH'] if environment.get('PYTHONPATH') else '')
+    environment['PYTHONSAFEPATH']='1'
+    return subprocess.run([sys.executable,'-m','sqwdreamer',*arguments],cwd=working,env=environment).returncode

@@ -45,8 +45,9 @@ linked to the study, not changes to an already frozen batch.
 New runs retain a hashed copy of the coordinator's Python source in their ignored
 run directory. If the checkout changes, `resume`, `diagnose`, `export-dataset`
 and `replay-selection` verify and use that saved implementation. Its native job
-workers use the same saved package. Changed or missing snapshots fail explicitly;
-earlier runs without a snapshot require their original implementation. Inputs,
+workers use the same saved package, and the original working directory is
+preserved for native paths relative to it. Changed or missing snapshots fail
+explicitly. Earlier runs without a snapshot require their original implementation. Inputs,
 model bindings and native receipts must still match. This preserves old run
 semantics; it is not an automatic migration of unfinished studies to new code.
 For a recognized unfinished study, `study-run` delegates the allocation to its

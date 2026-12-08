@@ -99,7 +99,7 @@ def verify_label_audit(audit):
 
 def adapter_manifest(options,output):
     value=json.loads(options.read_text())
-    if value.get('path_base') not in (None,'options'):
+    if value.get('path_base') not in (None,'options','cwd'):
         raise Halt('unknown native options path base')
     assets=value.get('lora')
     if not isinstance(assets,list) or not assets:

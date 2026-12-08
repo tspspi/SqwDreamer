@@ -203,6 +203,7 @@ def load(path):
     inputs.extend(p for source in cfg['study']['cumulative_datasets'] for p in source.values())
     cfg['_input_hashes']={p:file_hash(p) for p in inputs}
     cfg['_implementation']=implementation()
+    cfg['_working_directory']=str(Path.cwd())
     return cfg
 
 

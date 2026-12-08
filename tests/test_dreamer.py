@@ -333,6 +333,35 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_frozen_source_and_workers_keep_working_directory_without_importing_checkout(self):
+        import subprocess
+        from sqwdreamer.recovery import resume_saved
+        working=self.root/'working';working.mkdir()
+        decoy=working/'sqwdreamer';decoy.mkdir()
+        (decoy/'__init__.py').write_text('')
+        (decoy/'__main__.py').write_text("raise RuntimeError('wrong checkout imported')\n")
+        contents={'__init__.py':'',
+                  '__main__.py':"import json,subprocess,sys,os\nprint(json.dumps({'cwd':os.getcwd(),'worker':subprocess.check_output([sys.executable,'-m','sqwdreamer.native'],text=True).strip()}))\n",
+                  'native.py':"print(__file__)\n"}
+        import hashlib
+        hashes={name:hashlib.sha256(value.encode()).hexdigest() for name,value in contents.items()}
+        expected=digest(hashes)
+        cfg={'_implementation':expected,'_working_directory':str(working)}
+        rid=digest(cfg)[:20];root=self.root/'store';snapshot=root/rid/'implementation'
+        for name,value in contents.items():atomic(snapshot/'sqwdreamer'/name,value,raw=True)
+        atomic(snapshot/'implementation-manifest.json',{'implementation':expected,'files':hashes})
+        atomic(root/rid/'config.json',cfg)
+        base_run=subprocess.run;received=[]
+        def capture(*args,**kwargs):
+            value=base_run(*args,**kwargs,capture_output=True,text=True)
+            received.append(value);return value
+        with patch('sqwdreamer.recovery.subprocess.run',side_effect=capture):
+            result=resume_saved(root,rid,expected,['resume','--run',rid])
+        self.assertEqual(result,0,received[0].stderr)
+        evidence=json.loads(received[0].stdout)
+        self.assertEqual(evidence['cwd'],str(working))
+        self.assertEqual(Path(evidence['worker']),snapshot/'sqwdreamer/native.py')
+
     def test_native_output_parent_exists_and_cannot_alias_model(self):
         from sqwdreamer.native import prepare_output
         engine=self.engine()
@@ -565,6 +594,10 @@ with patch('sqwdreamer.config.implementation',return_value='different-version'):
         value={'path_base':'options','lora':[{'path':asset.name,'scale':1,'sha256':file_hash(asset)}]}
         atomic(options,value)
         self.assertEqual(len(adapter_manifest(options,output)),2)
+        atomic(options,{'path_base':'cwd','lora':[dict(value['lora'][0],path='output/'+asset.name)]})
+        with patch('sqwdreamer.native.Path.cwd',return_value=self.root):
+            self.assertEqual(len(adapter_manifest(options,output)),2)
+        atomic(options,value)
         asset.write_bytes(b'changed')
         with self.assertRaises(Halt):adapter_manifest(options,output)
         self.assertTrue(exported_pause([{'event':'paused','durable':True,'steps':1,'exported':3}]))

@@ -31,9 +31,7 @@ def plan(cfg,output):
                                 'status':'ready_for_profile' if iteration==0 else 'waiting_for_parent',
                                 'replay_scope':f'{strand}/{condition}', 'config_digest':digest(base)})
                 if iteration==0:
-                    first=copy.deepcopy(base)
-                    first.pop('_input_hashes',None)
-                    first.pop('_implementation',None)
+                    first={key:copy.deepcopy(value) for key,value in base.items() if not key.startswith('_')}
                     first['generation']=0
                     atomic(output/(job+'.json'),first)
                 parent=job

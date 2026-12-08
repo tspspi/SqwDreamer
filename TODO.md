@@ -10,7 +10,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 61 local tests
+Status reconciled against the implementation on 8 December 2026: 62 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.
@@ -20,6 +20,7 @@ runs do not establish native model quality or hardware capacity.
 - [x] Implement and test cumulative LoRA dataset refit with prior-batch hashes, deduplication and strand isolation; distinguish it from optimizer continuation.
 - [x] Test read-only inspection/search while the coordinator holds its writer lock.
 - [x] Archive the pinned coordinator source for new runs and verify it before run-level resume/diagnosis/export/replay after a checkout update; refuse changed snapshots.
+- [x] Preserve the original working directory during saved-source recovery and test that both coordinator and Python job workers avoid importing a different checkout; support native `path_base: "cwd"` within the isolated artifact root.
 - [x] Resume a recognized unfinished study under its verified saved coordinator before acquiring the writer lock; test that completed inference is not repeated. This preserves the original coordinator rather than migrating its semantics.
 - [x] Mechanically exercise real abliterated-model chat collection, topic-free random-token chat and separately verified raw continuation; archive all outcomes.
 - [x] Mechanically exercise an isolated native abliterated LoRA update, changed loss and cold adapter reload; this is not evidence of held-out improvement.
@@ -31,7 +32,7 @@ runs do not establish native model quality or hardware capacity.
 - [x] Create the owned output parent required by SQW's native path contract, and reject output aliases or run storage overlapping immutable packages.
 - [x] Run a bounded real independent selector diagnostic on the abliterated endpoint with label-separated authored questions, sealed predictions and full failure evidence; this small check does not qualify selector accuracy.
 - [ ] Resolve the observed unchanged-reformulation rejection and qualify accepted selections on a broader independent diagnostic before scaling useful-topic learning.
-- [ ] Compare observed arithmetic failures across matched resident-GPU and isolated-CPU inference before attributing them to model behavior or scaling training collection; preserve failed collection without lowering thresholds.
+- [x] Compare one observed arithmetic failure with matching question, seed and settings across resident GPU and isolated CPU; preserve both replies and the failed collection. This does not qualify either path's reasoning accuracy or attribute a root cause.
 - [ ] Qualify the complete collected-batch -> native update -> cold evaluation -> recorded decision path using the current implementation.
 - [ ] Exercise learning-strand handoff and recovery across at least two small cumulative-refit rounds; observation-strand scheduling already has local tests.
 - [ ] Run a representative collection/training pilot to measure usable batch size, memory, throughput and evaluation reserve before committing to a deadline schedule.
