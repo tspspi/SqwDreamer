@@ -268,6 +268,25 @@ with patch('sqwdreamer.config.implementation',return_value='different-version'):
         with self.assertRaisesRegex(ValueError,'integrity'):
             verify(engine.store.root/engine.rid,cfg['_implementation'])
 
+    def test_unfinished_study_delegates_to_saved_coordinator_before_locking(self):
+        import subprocess,sys
+        from sqwdreamer.study_runner import run
+        cfg=self.config({'episodes':1,'training':{'recipe':{'validate':['native','validate'],'train':['native','train']}}})
+        store=Store(cfg['storage']);self.addCleanup(store.close)
+        with store.lock():state=run(cfg,store,30,until='select')
+        before=store.db.execute('SELECT count(*) FROM attempts').fetchone()[0]
+        script="""import sys
+from unittest.mock import patch
+from sqwdreamer.__main__ import main
+with patch('sqwdreamer.config.implementation',return_value='different-version'):
+    sys.exit(main(sys.argv[1:]))
+"""
+        result=subprocess.run([sys.executable,'-c',script,'study-run','--config='+str(self.path),'--allocation-seconds','30','--until','select'],capture_output=True,text=True,timeout=30)
+        self.assertEqual(result.returncode,2,result.stderr)
+        self.assertIn('verified saved coordinator',result.stderr)
+        self.assertEqual(json.loads(result.stdout)['id'],state['id'])
+        self.assertEqual(store.db.execute('SELECT count(*) FROM attempts').fetchone()[0],before)
+
     def test_learning_study_refuses_unchecked_handoff_before_collection(self):
         from sqwdreamer.study_runner import run
         cfg=self.config({'training':{'recipe':{'validate':['native','validate'],'train':['native','train']}}})

@@ -17,6 +17,21 @@ def identifier(cfg):
                    cfg['training']['mode'],cfg['training']['target']])[:20]
 
 
+def frozen_pending(cfg,store):
+    """An unfinished study resumes under its original coordinator, before locking."""
+    from .config import implementation
+    row=store.db.execute('SELECT value FROM meta WHERE key=?',('study:'+identifier(cfg),)).fetchone()
+    if not row:return None
+    pending=[]
+    for slot in json.loads(row[0])['slots'].values():
+        if slot['status']=='closed':continue
+        expected=json.loads(store.run(slot['run'])['config']).get('_implementation')
+        if expected and expected!=implementation():pending.append((slot['run'],expected))
+    if len({expected for _,expected in pending})>1:
+        raise Halt('unfinished study spans different coordinator versions; reconcile its runs individually')
+    return pending[0] if pending else None
+
+
 def persist(store,key,state):
     with store.db:
         store.db.execute('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,canonical(state)))

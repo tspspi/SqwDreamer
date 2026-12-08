@@ -49,6 +49,10 @@ workers use the same saved package. Changed or missing snapshots fail explicitly
 earlier runs without a snapshot require their original implementation. Inputs,
 model bindings and native receipts must still match. This preserves old run
 semantics; it is not an automatic migration of unfinished studies to new code.
+For a recognized unfinished study, `study-run` delegates the allocation to its
+saved coordinator before acquiring the store lock. This preserves that version's
+study rules. Changes to configuration schemas or study identity still require
+using the original configuration/version explicitly; no state is silently merged.
 
 ## Use an existing native inference service
 

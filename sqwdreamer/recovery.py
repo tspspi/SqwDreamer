@@ -38,14 +38,14 @@ def resume_saved(root,rid,expected,arguments):
     """Use an intact saved package; its own workers inherit the same package root."""
     target=verify(Path(root)/rid,expected)
     arguments=list(arguments)
-    for flag in ('--storage','--labels'):
+    for flag in ('--storage','--labels','--config'):
         present=False
         for i,value in enumerate(arguments):
             if value==flag:
                 arguments[i+1]=str(Path(arguments[i+1]).resolve());present=True
             elif value.startswith(flag+'='):
                 arguments[i]=flag+'='+str(Path(value.split('=',1)[1]).resolve());present=True
-        if flag=='--storage' and not present:
+        if flag=='--storage' and not present and arguments[0]!='study-run':
             arguments.extend(['--storage',str(Path(root).resolve())])
     print('Resuming with the verified saved coordinator implementation.',file=sys.stderr)
     return subprocess.run([sys.executable,'-m','sqwdreamer',*arguments],cwd=target).returncode

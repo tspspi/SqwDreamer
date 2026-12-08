@@ -101,8 +101,13 @@ def main(argv=None):
             if getattr(args,'self_approval',False):cfg['evaluation']['decision']='self_approval'
             if getattr(args,'mode',None):cfg['training']['mode']=args.mode
             if args.command=='study-run':
-                from .study_runner import run
+                from .study_runner import run,frozen_pending
                 store=Store(cfg['storage'])
+                pending=frozen_pending(cfg,store)
+                if pending:
+                    from .recovery import resume_saved
+                    store.close();store=None
+                    return resume_saved(cfg['storage'],pending[0],pending[1],argv if argv is not None else sys.argv[1:])
                 with store.lock():result=run(cfg,store,args.allocation_seconds,args.until)
             elif args.command=='plan':
                 from .study import plan
