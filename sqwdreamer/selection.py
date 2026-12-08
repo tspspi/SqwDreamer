@@ -53,13 +53,22 @@ def leading(question, solutions, support):
     return answer, members, {str(k):v for k,v in clusters.items()}
 
 
-def decide(question, solutions, support, reformulation, blind, critics):
+def decide(question, solutions, support, reformulation, blind, critics, reformulation_review=None):
     answer, members, clusters = leading(question, solutions, support)
-    result = {'policy':'v1','groups':clusters,'selected':None,'reason':'insufficient_unique_support'}
+    result = {'policy':'v2','groups':clusters,'selected':None,'reason':'insufficient_unique_support'}
     if not members:
         return result
     if not reformulation or reformulation.get('preserved') is not True:
         result['reason'] = 'invalid_reformulation'
+        return result
+    original=' '.join(question.get('question','').split()).casefold()
+    rewritten=' '.join(reformulation.get('question','').split()).casefold()
+    review=reformulation_review or {}
+    if not original or not rewritten or original==rewritten:
+        result['reason']='unchanged_or_missing_reformulation'
+        return result
+    if review.get('verdict')!='pass' or review.get('severity')!='none' or review.get('objection','').strip():
+        result['reason']='reformulation_not_independently_reviewed'
         return result
     try:
         compatible = blind and normalize(blind['answer'], question['answer_kind']) == answer

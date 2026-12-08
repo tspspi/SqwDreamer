@@ -8,9 +8,12 @@ from .util import atomic, canonical, digest, seed
 
 
 def annotations(store):
+    if store.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='annotations'").fetchone():return True
+    if store.readonly:return False
     store.db.execute('''CREATE TABLE IF NOT EXISTS annotations(id INTEGER PRIMARY KEY,run_id TEXT NOT NULL,
         episode INTEGER NOT NULL,author TEXT NOT NULL,rubric TEXT NOT NULL,time REAL NOT NULL,payload TEXT NOT NULL)''')
     store.db.commit()
+    return True
 
 
 def annotate(store,rid,number,author,rubric,labels,note):
@@ -128,7 +131,7 @@ def browse(store,rid,output):
 
 
 def report(store,rids,output,sample_size=12):
-    annotations(store)
+    has_annotations=annotations(store)
     output=Path(output).resolve()
     output.mkdir(parents=True,exist_ok=True)
     summaries=[summarize(store,rid) for rid in rids]
@@ -149,7 +152,7 @@ def report(store,rids,output,sample_size=12):
                                 'evidence':f'{rid}/episodes/{ep["number"]:06d}.json'})
         # Latest annotation per author/rubric/episode. Never silently mix reviewers or rubrics.
         latest={}
-        for row in store.db.execute('SELECT * FROM annotations WHERE run_id=? ORDER BY id',(rid,)):
+        for row in (store.db.execute('SELECT * FROM annotations WHERE run_id=? ORDER BY id',(rid,)) if has_annotations else []):
             latest[(row['author'],row['rubric'],row['episode'])]=json.loads(row['payload'])
         ratings=defaultdict(list)
         for (author,rubric,episode),payload in latest.items():

@@ -1,6 +1,8 @@
 import argparse
 import json
 import sys
+import time
+from contextlib import nullcontext
 from pathlib import Path
 from . import __version__
 from .config import load, identity
@@ -20,6 +22,8 @@ def execute(store,rid,until):
                 raise Halt('native validate/train recipe required before allocating collection for a training run; use --until select for collection only')
             if engine.cfg['training']['mode']=='full':
                 raise Halt('full fine-tuning binding is not qualified; no collection dispatched')
+            if engine.cfg['training']['mode']=='lora' and engine.cfg['training'].get('require_mask_audit',True) and not engine.cfg['training'].get('label_inspector'):
+                raise Halt('native label_inspector required before training allocation; collection-only mode remains available')
         if stage in ('planned','collecting'):
             engine.collect()
         if until=='select':
@@ -58,20 +62,23 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description='Resumable native StreamyQwen experiments')
     parser.add_argument('--version',action='version',version=__version__)
     sub=parser.add_subparsers(dest='command',required=True)
-    for name in ('dry-run','probe','run','smoke','plan'):
+    for name in ('dry-run','probe','run','smoke','plan','study-run'):
         p=sub.add_parser(name);p.add_argument('--config',required=True)
         if name=='plan':p.add_argument('--output')
-        if name in ('run','smoke'):
+        if name=='study-run':p.add_argument('--allocation-seconds',type=int)
+        if name in ('run','smoke','study-run'):
             p.add_argument('--until',choices=('select','export','train','evaluate'),default='evaluate')
             p.add_argument('--self-approval',action='store_true')
             p.add_argument('--mode',choices=('lora','ara','full'))
-    for name in ('resume','inspect','browse','report','compare','export-dataset','replay-selection','annotate','diagnose'):
+    for name in ('resume','inspect','browse','report','compare','export-dataset','replay-selection','annotate','diagnose','search','estimate'):
         p=sub.add_parser(name);p.add_argument('--storage',default='runs')
         if name in ('report','compare'):
             p.add_argument('--runs',nargs='+',required=True)
         else:
             p.add_argument('--run',required=True)
-        if name=='resume':p.add_argument('--until',choices=('select','export','train','evaluate'),default='evaluate')
+        if name=='resume':
+            p.add_argument('--until',choices=('select','export','train','evaluate'),default='evaluate')
+            p.add_argument('--allocation-seconds',type=int,help='explicit new wall-time allocation; preserves token charges and frozen inputs')
         if name in ('inspect','annotate'):p.add_argument('--episode',type=int)
         if name in ('browse','report'):p.add_argument('--output')
         if name=='annotate':
@@ -79,6 +86,13 @@ def main(argv=None):
             p.add_argument('--labels',required=True,help='JSON object of review dimension scores in [0,1]')
             p.add_argument('--note',default='')
         if name=='diagnose':p.add_argument('--labels',required=True)
+        if name=='search':
+            p.add_argument('--query',required=True);p.add_argument('--limit',type=int,default=100);p.add_argument('--role')
+        if name=='estimate':
+            p.add_argument('--deadline',required=True);p.add_argument('--episodes',type=int);p.add_argument('--accepted',type=int)
+            p.add_argument('--supervised-tokens',type=int);p.add_argument('--native-log')
+            p.add_argument('--evaluation-seconds',type=float,default=1800);p.add_argument('--cleanup-seconds',type=float,default=900)
+            p.add_argument('--margin',type=float,default=2)
     args=parser.parse_args(argv)
     store=None
     try:
@@ -86,7 +100,11 @@ def main(argv=None):
             cfg=load(args.config)
             if getattr(args,'self_approval',False):cfg['evaluation']['decision']='self_approval'
             if getattr(args,'mode',None):cfg['training']['mode']=args.mode
-            if args.command=='plan':
+            if args.command=='study-run':
+                from .study_runner import run
+                store=Store(cfg['storage'])
+                with store.lock():result=run(cfg,store,args.allocation_seconds,args.until)
+            elif args.command=='plan':
                 from .study import plan
                 result=plan(cfg,args.output or str(Path(cfg['storage'])/'study'))
             elif args.command=='dry-run':
@@ -108,14 +126,24 @@ def main(argv=None):
                     rid=store.create(cfg)
                     result=execute(store,rid,args.until)
         else:
-            store=Store(args.storage)
-            with store.lock():
-                if args.command=='resume':result=execute(store,args.run,args.until)
+            read_only=args.command in ('inspect','browse','report','compare','search','estimate')
+            store=Store(args.storage,readonly=read_only)
+            with (nullcontext() if read_only else store.lock()):
+                if args.command=='resume':
+                    if args.allocation_seconds is not None:
+                        if args.allocation_seconds<1:raise ValueError('allocation seconds must be positive')
+                        store.allocate_time(args.run,time.time()+args.allocation_seconds,'explicit operator resume allocation')
+                    result=execute(store,args.run,args.until)
                 elif args.command=='diagnose':
                     from .evaluation import diagnose
                     result=diagnose(Engine(store,args.run),args.labels)
                 elif args.command=='inspect':
                     result=store.episode(args.run,args.episode) if args.episode is not None else reporting.summarize(store,args.run)
+                elif args.command=='search':result=store.search(args.run,args.query,args.limit,args.role)
+                elif args.command=='estimate':
+                    from .capacity import estimate
+                    result=estimate(store,args.run,args.deadline,args.episodes,args.accepted,args.supervised_tokens,args.native_log,
+                                    args.evaluation_seconds,args.cleanup_seconds,args.margin)
                 elif args.command=='browse':result=reporting.browse(store,args.run,args.output or str(store.root/args.run/'archive'))
                 elif args.command=='report':result=reporting.report(store,args.runs,args.output or str(store.root/'review'))
                 elif args.command=='compare':result=[reporting.summarize(store,rid) for rid in args.runs]
@@ -126,7 +154,7 @@ def main(argv=None):
                     values=[]
                     for ep in store.episodes(args.run):
                         if ep.get('question') and ep.get('solutions'):
-                            values.append({'episode':ep['number'],'decision':decide(ep['question'],ep['solutions'],engine.cfg['selection']['support'],ep.get('reformulation'),ep.get('blind'),ep.get('critics',{}))})
+                            values.append({'episode':ep['number'],'decision':decide(ep['question'],ep['solutions'],engine.cfg['selection']['support'],ep.get('reformulation'),ep.get('blind'),ep.get('critics',{}),ep.get('reformulation_review'))})
                     store.payload(args.run,'replayed-selection.json',values)
                     result=values
                 elif args.command=='annotate':result=reporting.annotate(store,args.run,args.episode,args.author,args.rubric,json.loads(args.labels),args.note)

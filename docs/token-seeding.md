@@ -31,12 +31,21 @@ The helper protocol is bounded:
 ```sh
 local/sqwdreamer-tokenizer /PATH/TO/PACKAGE sample 71403 16
 printf '%s' 'A text fragment' | local/sqwdreamer-tokenizer /PATH/TO/PACKAGE encode
+local/sqwdreamer-tokenizer /PATH/TO/PACKAGE labels < local/training-row.jsonl
 ```
 
 Configure a local command as `["/PATH/TO/HELPER", "/PATH/TO/PACKAGE"]`, or an
 SSH command as `["ssh", "SSH_HOST", "/PATH/TO/HELPER", "/PATH/TO/PACKAGE"]`.
 Hostnames and real package paths belong only in ignored local profiles. The
 adapter sends encoded text over stdin and shell-quotes remote arguments.
+
+The `labels` operation accepts one native chat training record and uses SQW's
+actual record loader and causal-label builder. It returns input IDs, masked
+next-token labels and supervised EOS counts. Set `training.label_inspector` to
+the helper/package command to audit the first frozen dataset row before LoRA
+training. The default `require_mask_audit: true` refuses training without it.
+This structural fixture audit does not establish semantic correctness of every
+dataset row or qualify a different training objective.
 
 Sampling is uniform with replacement over a documented filtered pool, using a
 versioned SplitMix64 generator and rejection sampling to avoid modulo bias.

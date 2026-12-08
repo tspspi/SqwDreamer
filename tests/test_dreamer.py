@@ -38,6 +38,20 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_native_mask_rejects_unshifted_or_unterminated_targets(self):
+        from sqwdreamer.native import verify_label_audit
+        audit={'operation':'labels','input_tokens':5,'input_ids':[10,11,12,13,14],
+               'causal_labels':[None,None,13,14,None],'supervised_tokens':2,
+               'first_supervised_position':2,'last_supervised_position':3,
+               'eos_targets':1,'last_target_is_eos':True}
+        verify_label_audit(audit)
+        for changed in ({'causal_labels':[None,None,12,13,None]},
+                        {'causal_labels':[None,None,13,14,15]},
+                        {'eos_targets':0},{'last_target_is_eos':False},
+                        {'supervised_tokens':3}):
+            with self.subTest(changed=changed),self.assertRaises(Halt):
+                verify_label_audit(dict(audit,**changed))
+
     def test_native_token_seed_roundtrip_and_forbidden_tokens(self):
         from sqwdreamer.token_seeds import sample
         raw={'sampled_ids':[1,2,3,4],'decoded_hex':b'fragment'.hex(),'vocab_size':100,'eligible_vocab_size':90,
@@ -146,7 +160,7 @@ class ConfigTests(Workspace):
 
 class SelectionTests(unittest.TestCase):
     def fixtures(self):
-        q={'answer_kind':'rational'}
+        q={'question':'Compute three divided by four.','answer_kind':'rational'}
         solutions=[{'finish_reason':'stop','solution':{'answer':value,'derivation':str(i)}} for i,value in enumerate(['3/4','0.75','6/8','2/3'])]
         critics={'0':{'verdict':'fail','severity':'material','objection':'division by zero'},'1':{'verdict':'pass','severity':'none','objection':''}}
         return q,solutions,critics
@@ -159,14 +173,27 @@ class SelectionTests(unittest.TestCase):
 
     def test_reviewed_winner(self):
         q,s,c=self.fixtures()
-        result=decide(q,s,3,{'preserved':True},{'answer':'3/4'},c)
+        result=decide(q,s,3,{'preserved':True,'question':'What is the ratio of three to four?'},{'answer':'3/4'},c,{'verdict':'pass','severity':'none','objection':''})
         self.assertEqual(result['selected'],1)
+
+    def test_reformulation_requires_distinct_text_and_separate_review(self):
+        q,s,c=self.fixtures()
+        blind={'answer':'3/4'}
+        passed={'verdict':'pass','severity':'none','objection':''}
+        same={'preserved':True,'question':'  COMPUTE three divided by four. '}
+        self.assertEqual(decide(q,s,3,same,blind,c,passed)['reason'],'unchanged_or_missing_reformulation')
+        rewritten={'preserved':True,'question':'What is the ratio of three to four?'}
+        self.assertIsNone(decide(q,s,3,rewritten,blind,c)['selected'])
+        for review in ({'verdict':'uncertain','severity':'none','objection':''},
+                       {'verdict':'pass','severity':'material','objection':''},
+                       {'verdict':'pass','severity':'none','objection':'Quantifier changed'}):
+            self.assertIsNone(decide(q,s,3,rewritten,blind,c,review)['selected'])
 
     def test_blind_conflict_and_duplicates(self):
         q,s,c=self.fixtures()
         self.assertIsNone(decide(q,s,3,{'preserved':True},{'answer':'2/3'},c)['selected'])
         s[2]=s[0]
-        self.assertIsNone(decide(q,s,3,{'preserved':True},{'answer':'3/4'},c)['selected'])
+        self.assertIsNone(decide(q,s,3,{'preserved':True,'question':'What is the ratio of three to four?'},{'answer':'3/4'},c,{'verdict':'pass','severity':'none','objection':''})['selected'])
 
     def test_unanimous_wrong_diagnostic(self):
         q,s,c=self.fixtures()
@@ -178,6 +205,112 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_learning_study_refuses_unchecked_handoff_before_collection(self):
+        from sqwdreamer.study_runner import run
+        cfg=self.config({'training':{'recipe':{'validate':['native','validate'],'train':['native','train']}}})
+        store=Store(cfg['storage']);self.addCleanup(store.close)
+        with self.assertRaisesRegex(Halt,'independent suite'):
+            run(cfg,store,30)
+        self.assertEqual(store.db.execute('SELECT count(*) FROM requests').fetchone()[0],0)
+
+    def test_capacity_estimate_requires_timed_pilot_and_timezone(self):
+        from sqwdreamer.capacity import estimate
+        engine=self.engine()
+        with self.assertRaisesRegex(ValueError,'UTC offset'):
+            estimate(engine.store,engine.rid,'2026-12-08T12:00:00',episodes=4)
+        unmeasured=estimate(engine.store,engine.rid,'2026-12-08T12:00:00+01:00',episodes=4)
+        self.assertFalse(unmeasured['estimable'])
+        engine.collect()
+        with patch('sqwdreamer.capacity.time.time',return_value=0):
+            result=estimate(engine.store,engine.rid,'2026-12-08T12:00:00+01:00',episodes=8)
+        self.assertTrue(result['estimable'])
+        self.assertEqual(result['target_episodes'],8)
+        self.assertEqual(result['planned_seconds_per_round'],result['projected_collection_seconds']*2+1800)
+        self.assertIn('provisional',result['scope'])
+
+    def test_engine_archives_reformulation_review_without_solutions(self):
+        engine=self.engine()
+        engine.collect()
+        episode=engine.store.episode(engine.rid,0)
+        self.assertEqual(episode['reformulation_review']['verdict'],'pass')
+        row=engine.store.db.execute("SELECT prompt FROM requests WHERE run_id=? AND role='reformulation_critic' LIMIT 1",(engine.rid,)).fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(set(json.loads(row['prompt'])),{'original_question','reformulated_question'})
+    def test_strand_controller_observation_resume_and_extension(self):
+        from sqwdreamer.study_runner import run
+        cfg=self.config({'purpose':'observation','seeding':{'strategy':'unseeded'},'episodes':1,
+                         'study':{'class':'chat_dreaming','strands':2,'iterations':2}})
+        store=Store(cfg['storage']);self.addCleanup(store.close)
+        with store.lock():
+            first=run(cfg,store,60)
+            self.assertEqual(len(first['slots']),4)
+            self.assertTrue(all(slot['status']=='closed' for slot in first['slots'].values()))
+            attempts=store.db.execute('SELECT COUNT(*) FROM attempts').fetchone()[0]
+            again=run(cfg,store,60)
+            self.assertEqual(first['id'],again['id'])
+            self.assertEqual(attempts,store.db.execute('SELECT COUNT(*) FROM attempts').fetchone()[0])
+            cfg['study']['iterations']=3;cfg['episodes']=2
+            extended=run(cfg,store,60)
+            self.assertEqual(first['id'],extended['id'])
+            self.assertEqual(len(extended['slots']),6)
+            for key,slot in extended['slots'].items():
+                self.assertEqual(len(store.episodes(slot['run'])),2 if key.endswith('/2') else 1)
+
+    def test_explicit_time_allocation_keeps_frozen_config_and_charges(self):
+        import time
+        engine=self.engine()
+        engine.request(0,'solver','test')
+        before=engine.store.run(engine.rid)
+        deadline=time.time()+1800
+        engine.store.allocate_time(engine.rid,deadline,'bounded new allocation')
+        after=engine.store.run(engine.rid)
+        self.assertEqual(before['config'],after['config'])
+        self.assertEqual(before['used'],after['used'])
+        self.assertEqual(engine.store.deadline(engine.rid),deadline)
+
+    def test_cumulative_refit_preserves_prior_batch_and_isolates_strands(self):
+        original=self.engine()
+        original.collect();original.export()
+        dataset=original.store.root/original.rid/'dataset.jsonl'
+        manifest=original.store.root/original.rid/'dataset-manifest.json'
+        before=file_hash(dataset)
+        changes={'generation':1,'study':{'continuation':'cumulative_refit','cumulative_datasets':[{'dataset':str(dataset),'manifest':str(manifest)}]}}
+        current=self.engine(changes)
+        current.collect();result=current.export()
+        self.assertEqual(result['fresh_examples'],4)
+        self.assertGreater(result['inherited_examples'],0)
+        self.assertEqual(file_hash(dataset),before)
+        crossed=self.engine(dict(changes,study=dict(changes['study'],strand=1)))
+        crossed.collect()
+        with self.assertRaises(Halt):crossed.export()
+
+    def test_training_rows_match_solver_question_and_output_contract(self):
+        from sqwdreamer.engine import target_instruction
+        for objective in ('answer_only','final_with_derivation'):
+            engine=self.engine({'experiment':objective,'training':{'min_examples':1,'target':objective},
+                                'roles':{'solver':{'model':'fixture','enable_thinking':False}}})
+            engine.collect();engine.export()
+            row=json.loads((engine.store.root/engine.rid/'dataset.jsonl').read_text().splitlines()[0])
+            self.assertEqual(row['messages'][0],{'role':'system','content':target_instruction(engine.cfg)})
+            self.assertEqual(set(json.loads(row['messages'][1]['content'])),{'question'})
+            target=json.loads(row['messages'][2]['content'])
+            self.assertEqual(set(target),{'answer'} if objective=='answer_only' else {'answer','derivation'})
+            self.assertIs(row['enable_thinking'],False)
+
+    def test_live_readonly_inspection_snapshot_and_search(self):
+        engine=self.engine()
+        engine.collect()
+        with engine.store.lock():
+            reader=Store(engine.store.root,readonly=True)
+            self.addCleanup(reader.close)
+            self.assertEqual(len(reader.episodes(engine.rid)),4)
+            self.assertEqual(len(reader.search(engine.rid,'Adding',role='solver')),4)
+            self.assertEqual(reader.search(engine.rid,"' OR 1=1 --"),[])
+            ep=engine.store.episode(engine.rid,0);ep['question']['domain']='newly_written_domain'
+            engine.store.save_episode(engine.rid,0,ep)
+            self.assertNotEqual(reader.episode(engine.rid,0)['question']['domain'],'newly_written_domain')
+            with self.assertRaises(Exception):reader.db.execute("UPDATE runs SET status='changed'")
+
     def test_worker_launch_intent_prevents_duplicate_fork(self):
         from sqwdreamer.workers import start
         state=self.root/'ambiguous-worker';state.mkdir()
@@ -355,7 +488,7 @@ class ReportTests(Workspace):
         suite.write_text(canonical({'question':'What is 2 + 3?','answer_kind':'integer','answer':'5','domain':'arithmetic','family':'addition'})+'\n')
         engine=self.engine({'evaluation':{'suite':str(suite),'max_tokens':64,'bootstrap_draws':100},
                             'training':{'recipe':{'candidate_server':{'binary':'native-serve','config':'native-config.json'}}}})
-        references={name:{'url':'http://localhost:12345','model':name,'fingerprint':name+'-fingerprint'} for name in ('parent','candidate')}
+        references={name:{'url':'http://localhost:12345','model':name,'fingerprint':name+'-fingerprint'} for name in ('parent','candidate','original')}
         receipt={'references':references,'owners':[]}
         original=json.loads(canonical(engine.cfg))
         with (patch('sqwdreamer.lifecycle.prepare_evaluation',return_value=receipt),patch('sqwdreamer.lifecycle.close_evaluation') as cleanup,
@@ -365,7 +498,8 @@ class ReportTests(Workspace):
         self.assertEqual(result['pairs'][0]['candidate'],1)
         self.assertTrue(result['cold_reload_verified'])
         self.assertEqual(engine.cfg,original)
-        self.assertEqual(cleanup.call_count,2)
+        self.assertEqual(cleanup.call_count,3)
+        self.assertEqual(result['pairs'][0]['original'],1)
 
     def test_strand_drift_requires_replication_and_keeps_pairs(self):
         rows=[]

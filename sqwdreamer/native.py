@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from .util import atomic, canonical, digest, file_hash
+from .util import atomic, canonical, digest, file_hash,seed
 from .engine import Halt
 
 
@@ -64,6 +64,25 @@ def native_events(path):
 def exported_pause(events):
     return any(row.get('event')=='paused' and row.get('durable') is True and
                type(row.get('exported')) is int and row['exported']>0 and row.get('steps',0)>0 for row in events)
+
+
+def verify_label_audit(audit):
+    """Check the native inspector's shifted next-token targets, including EOS."""
+    ids=audit.get('input_ids',[])
+    labels=audit.get('causal_labels',[])
+    count=audit.get('input_tokens')
+    if (audit.get('operation')!='labels' or type(count) is not int or count<2 or
+            len(ids)!=count or len(labels)!=count or
+            any(type(value) is not int or value<0 for value in ids)):
+        raise Halt('invalid native causal-mask audit')
+    positions=[i for i,label in enumerate(labels) if label is not None]
+    if (not positions or len(positions)!=audit.get('supervised_tokens') or
+            positions[0]!=audit.get('first_supervised_position') or
+            positions[-1]!=audit.get('last_supervised_position') or
+            any(type(labels[i]) is not int or i+1>=count or labels[i]!=ids[i+1] for i in positions)):
+        raise Halt('native audit targets do not match shifted input tokens')
+    if audit.get('eos_targets')!=1 or audit.get('last_target_is_eos') is not True:
+        raise Halt('native target must terminate with exactly one supervised EOS')
 
 
 def adapter_manifest(options,output):
@@ -165,6 +184,8 @@ def train(engine):
     if not recipe.get('validate') or not recipe.get('train'):
         raise Halt('native recipe must provide actual validate and train argument arrays')
     model = cfg['models'][cfg['roles']['solver']['model']]
+    if model.get('lora_options') and cfg.get('study',{}).get('continuation')!='cumulative_refit':
+        raise Halt('new-data adapter warm start is not qualified; explicitly select cumulative_refit or use native resume on the unchanged dataset')
     package = Path(model.get('package','')).resolve()
     if not model.get('package') or not package.is_dir():
         raise Halt('native training requires a locally accessible immutable package')
@@ -179,7 +200,8 @@ def train(engine):
     if cfg['training']['mode']=='full':
         raise Halt('full fine-tuning requires separately qualified native GPU training support')
     values = {'model':package,'dataset':store.root/rid/'dataset.jsonl','run':output/'run','export':output/'adapters',
-              'memory_mib':info['native_memory_mib'],'reserve_mib':info['reserve_mib']}
+              'memory_mib':info['native_memory_mib'],'reserve_mib':info['reserve_mib'],
+              'seed':seed(cfg['master_seed'],cfg['experiment'],'native-training')}
     if not frozen_path.exists():
         atomic(frozen_path,{'resources':info,'commands':{phase:expand(recipe[phase],values) for phase in ('validate','plan','train') if phase in recipe}})
     commands=json.loads(frozen_path.read_text())['commands']
@@ -211,7 +233,7 @@ def train(engine):
             raise Halt('native binary does not match pinned recipe')
         if phase=='train':
             store.state(rid,'training')
-        remaining=int(cfg['limits']['wall_seconds']-(time.time()-store.run(rid)['created']))
+        remaining=int(store.deadline(rid)-time.time())
         if remaining<1:raise Halt('wall-time allocation exhausted before native dispatch')
         receipt = run_job(store,rid,phase,argv,remaining)
         log=store.root/rid/'jobs'/digest([rid,phase,argv])/'stdout.log'
@@ -230,6 +252,16 @@ def train(engine):
             if count is not None and count > cfg['training']['max_supervised_tokens']:
                 raise Halt('native supervised-token count exceeds batch ceiling')
             store.payload(rid,'native-dataset-summary.json',summary)
+            inspector=cfg['training'].get('label_inspector')
+            if cfg['training']['mode']=='lora' and inspector:
+                from .token_seeds import invoke
+                with open(values['dataset'],'rb') as dataset:first=dataset.readline(65537)
+                if len(first)>65536:raise Halt('first-row mask audit exceeds native inspector input cap')
+                audit=invoke(inspector,['labels'],first)
+                verify_label_audit(audit)
+                store.payload(rid,'native-label-audit.json',dict(audit,dataset_sha256=manifest['sha256'],row=0))
+            elif cfg['training']['mode']=='lora' and cfg['training'].get('require_mask_audit',True):
+                raise Halt('native token-mask inspection unavailable')
     after = {str(p):file_hash(p) for p in files}
     if before != after:
         raise Halt('source package metadata changed during native job')
@@ -238,10 +270,14 @@ def train(engine):
         options=Path(values['export'])/'lora-options.json'
         if not options.is_file():raise Halt('native adapter options were not exported')
         output_manifest=adapter_manifest(options,output)
-        store.payload(rid,'native-output-manifest.json',{'parent_fingerprint':model['fingerprint'],'files':output_manifest})
+        store.payload(rid,'native-output-manifest.json',{'parent_fingerprint':model.get('base_fingerprint',model['fingerprint']),
+                                                       'exploration_parent_fingerprint':model['fingerprint'],'files':output_manifest})
     result = {'simulated':False,'native_job_completed':True,'cold_reload_verified':False,
               'source_metadata_before':before,'source_metadata_after':after,'source_bytes_verified':False,'output':str(output),
               'exported_files':len(output_manifest),'native_exit':receipt['returncode']}
+    result.update(initial_weights_fingerprint=model.get('base_fingerprint',model['fingerprint']),
+                  exploration_parent_fingerprint=model['fingerprint'],continuation=cfg['study'].get('continuation','none'),
+                  optimizer_state='reset_for_cumulative_refit' if cfg['study'].get('continuation')=='cumulative_refit' else 'native_recipe')
     store.payload(rid,'training.json',result)
     store.state(rid,'trained')
     return result

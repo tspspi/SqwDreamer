@@ -97,7 +97,7 @@ class FakeBackend:
             if role in ('solver', 'blind_solver', 'consolidator'):
                 value = {"answer":answer,"derivation":f"Adding the two stated integers gives {answer}. Synthetic fixture derivation {request_seed}."}
             elif role == 'reformulator':
-                value = {"question":q,"preserved":True,"mapping":"unchanged quantities and operation"}
+                value = {"question":"Find the result: "+q,"preserved":True,"mapping":"same stated quantities and operation, reformulated request"}
             elif role == 'reviewer':
                 value = {"verdict":"pass","objection":"","severity":"none"}
             else:

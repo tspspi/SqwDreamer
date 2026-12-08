@@ -8,8 +8,17 @@ from .util import atomic, canonical, digest
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path,readonly=False):
         self.root = Path(path).resolve()
+        self.readonly=readonly
+        if readonly:
+            self.db=sqlite3.connect((self.root/'state.sqlite').as_uri()+'?mode=ro',uri=True,timeout=30)
+            self.db.row_factory=sqlite3.Row
+            self.db.execute('PRAGMA query_only=ON')
+            self.db.execute('BEGIN')
+            row=self.db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
+            if not row or row[0]!='1':raise ValueError('unsupported database schema')
+            return
         self.root.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.root / "state.sqlite", timeout=30)
         self.db.row_factory = sqlite3.Row
@@ -69,6 +78,19 @@ class Store:
         with self.db:
             self.db.execute("INSERT INTO events(run_id,time,kind,payload) VALUES(?,?,?,?)", (rid,time.time(),kind,canonical(value)))
 
+    def deadline(self,rid):
+        row=self.db.execute('SELECT value FROM meta WHERE key=?',('allocation:'+rid,)).fetchone()
+        if row:return json.loads(row[0])['deadline']
+        run=self.run(rid)
+        return run['created']+json.loads(run['config'])['limits']['wall_seconds']
+
+    def allocate_time(self,rid,deadline,reason):
+        if deadline<=time.time():raise ValueError('execution allocation must end in the future')
+        value={'deadline':deadline,'reason':reason,'granted':time.time()}
+        with self.db:
+            self.db.execute('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('allocation:'+rid,canonical(value)))
+            self.db.execute("INSERT INTO events(run_id,time,kind,payload) VALUES(?,?,'execution_allocation',?)",(rid,time.time(),canonical(value)))
+
     def state(self, rid, stage, status="running", reason=None):
         with self.db:
             self.db.execute("UPDATE runs SET stage=?,status=?,reason=? WHERE id=?", (stage,status,reason,rid))
@@ -85,6 +107,18 @@ class Store:
 
     def episodes(self, rid):
         return [json.loads(r[0]) for r in self.db.execute("SELECT payload FROM episodes WHERE run_id=? ORDER BY number", (rid,))]
+
+    def search(self,rid,query,limit=100,role=None):
+        self.run(rid)
+        if not query or not 1<=limit<=1000:raise ValueError('query required and limit must be in 1..1000')
+        escaped='%'+query.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
+        sql="""SELECT e.number,e.status,e.payload FROM episodes e WHERE e.run_id=? AND
+          ((? IS NULL AND e.payload LIKE ? ESCAPE '\\') OR EXISTS
+          (SELECT 1 FROM requests r WHERE r.run_id=e.run_id AND r.episode=e.number AND
+           (? IS NULL OR r.role=?) AND (r.reply LIKE ? ESCAPE '\\' OR r.prompt LIKE ? ESCAPE '\\')))
+          ORDER BY e.number LIMIT ?"""
+        return [{'episode':row['number'],'status':row['status'],'question':json.loads(row['payload']).get('question')}
+                for row in self.db.execute(sql,(rid,role,escaped,role,role,escaped,escaped,limit))]
 
     def payload(self, rid, name, value):
         atomic(self.root / rid / name, value)

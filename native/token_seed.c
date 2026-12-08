@@ -3,6 +3,7 @@
  * The metadata visitor is private: pin/requalify this binding when SQW changes. */
 #include "package_metadata.h"
 #include "lora_tokenizer_identity.h"
+#include "lora_chat_labels.h"
 #include "streamyqwen/tokenizer.h"
 #include "streamyqwen/json.h"
 #include <stdint.h>
@@ -15,7 +16,7 @@
 #define INPUT_LIMIT 65536U
 #define TOKEN_LIMIT 16384U
 typedef struct request {
-    int sampling;
+    int sampling,labeling;
     uint64_t state;
     size_t count, bytes;
     unsigned char *input;
@@ -50,6 +51,43 @@ static void print_ids(const size_t *ids,size_t count) {
     putchar(']');
 }
 
+static int eos(const sqw_package *p,size_t id) {
+    for(size_t i=0;i<p->manifest.eos_token_id_count;i++)if(p->manifest.eos_token_ids[i]==id)return 1;
+    return 0;
+}
+
+static int audit_labels(const sqw_package *p,request *r,const char *identity) {
+    sqw_lora_data_record *record=NULL;
+    sqw_lora_labelled_example *example=NULL;
+    sqw_lora_data_record_limits rl={{INPUT_LIMIT,33554432U,32,65536},128,33554432U};
+    sqw_lora_chat_label_limits ll={128,4*INPUT_LIMIT,4096,33554432U};
+    int rc=sqw_lora_data_record_open(r->input,r->bytes,&rl,&record,NULL,NULL);
+    if(!rc)rc=sqw_lora_chat_labels_open(p,record,&ll,&example,NULL,NULL);
+    const sqw_lora_labelled_view *v=rc?NULL:sqw_lora_labelled_example_view(example);
+    if(!v||!v->count||!v->supervised)rc=1;
+    if(!rc) {
+        size_t first=SIZE_MAX,last=SIZE_MAX,eos_count=0;
+        fputs("{\"helper\":\"sqwdreamer-tokenizer-v1\",\"operation\":\"labels\",\"weights_read\":false,\"tokenizer_identity\":",stdout);
+        rc=print_name(identity);
+        printf(",\"input_tokens\":%zu,\"supervised_tokens\":%zu,\"input_ids\":",v->count,v->supervised);
+        print_ids(v->tokens,v->count);
+        fputs(",\"causal_labels\":[",stdout);
+        for(size_t i=0;i<v->count;i++) {
+            if(i)putchar(',');
+            if(v->labels[i]==SIZE_MAX)fputs("null",stdout);
+            else {
+                printf("%zu",v->labels[i]);
+                if(first==SIZE_MAX)first=i;
+                last=i;eos_count+=(size_t)eos(p,v->labels[i]);
+            }
+        }
+        printf("],\"first_supervised_position\":%zu,\"last_supervised_position\":%zu,\"eos_targets\":%zu,\"last_target_is_eos\":%s}",first,last,eos_count,eos(p,v->labels[last])?"true":"false");
+        putchar('\n');
+    }
+    sqw_lora_labelled_example_free(example);sqw_lora_data_record_free(record);
+    return rc||ferror(stdout);
+}
+
 static int visit(const sqw_package *package,void *data) {
     request *r=data;
     size_t n=package->manifest.vocab_size;
@@ -57,6 +95,7 @@ static int visit(const sqw_package *package,void *data) {
     char identity[SQW_LORA_TOKENIZER_ID_SIZE];
     sqw_lora_tokenizer_identity_limits limits={10000000U,134217728U};
     if(sqw_lora_tokenizer_identity(package,&limits,identity,sizeof identity,NULL,NULL))return 1;
+    if(r->labeling)return audit_labels(package,r,identity);
     unsigned char *allowed=malloc(n);
     size_t *pool=malloc(n*sizeof(*pool));
     if(!allowed||!pool){free(allowed);free(pool);return 1;}
@@ -137,13 +176,14 @@ int main(int argc,char **argv) {
         uint64_t count=0;
         if(number(argv[3],&r.state)||number(argv[4],&count)||count<4||count>64)return 2;
         r.sampling=1;r.count=(size_t)count;
-    }else if(argc==3&&!strcmp(argv[2],"encode")) {
+    }else if(argc==3&&(!strcmp(argv[2],"encode")||!strcmp(argv[2],"labels"))) {
+        r.labeling=!strcmp(argv[2],"labels");
         r.input=malloc(INPUT_LIMIT+1);
         if(!r.input)return 1;
         r.bytes=fread(r.input,1,INPUT_LIMIT+1,stdin);
         if(ferror(stdin)||r.bytes>INPUT_LIMIT){free(r.input);return 2;}
     }else {
-        fputs("usage: sqwdreamer-tokenizer PACKAGE sample SEED COUNT | PACKAGE encode < UTF8\n",stderr);
+        fputs("usage: sqwdreamer-tokenizer PACKAGE sample SEED COUNT | PACKAGE encode|labels < INPUT\n",stderr);
         return 2;
     }
     int result=sqw_private_package_visit_metadata(argv[1],visit,&r);

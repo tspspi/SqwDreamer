@@ -16,6 +16,7 @@
     "mode": "lora",
     "min_examples": 16,
     "max_supervised_tokens": 32768,
+    "label_inspector": ["/PATH/TO/sqwdreamer-tokenizer", "/PATH/TO/IMMUTABLE_PACKAGE"],
     "recipe": {
       "validate": ["/PATH/TO/streamyqwen-train-lora", "--model", "{model}", "--data", "{dataset}", "--validate-data", "--memory-limit-mib", "{memory_mib}", "--min-available-mib", "{reserve_mib}", "--max-tokens", "2048", "--json"],
       "plan": ["/PATH/TO/streamyqwen-train-lora", "--model", "{model}", "--plan-only", "--memory-limit-mib", "{memory_mib}", "--min-available-mib", "{reserve_mib}", "--rank", "1", "--last-layers", "1", "--max-tokens", "2048"],

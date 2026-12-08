@@ -10,15 +10,17 @@ def plan(cfg,output):
     for strand in range(cfg['study']['strands']):
         strand_seed=seed(cfg['master_seed'],cfg['experiment'],'independent-strand',strand)
         for condition,overrides in cfg['study']['conditions'].items():
-            if not isinstance(overrides,dict) or set(overrides)-{'sampling','seeding'}:
-                raise ValueError('condition overrides currently support sampling and seeding only')
+            if not isinstance(overrides,dict) or set(overrides)-{'sampling','seeding','roles'}:
+                raise ValueError('condition overrides currently support sampling, seeding and roles')
             base=copy.deepcopy(cfg)
             base['master_seed']=strand_seed
-            base['study'].update(strand=strand,condition=condition)
+            base['study'].update(strand=strand,condition=condition,strands=1,iterations=1,cumulative_datasets=[])
             for section,values in overrides.items():
                 if not isinstance(values,dict) or set(values)-set(base[section]):
                     raise ValueError('unknown study condition options')
-                base[section].update(values)
+                if section=='roles':
+                    for role,settings in values.items():base['roles'][role].update(settings)
+                else:base[section].update(values)
             if base['seeding']['strategy'] not in ('concepts','supplied','unseeded','random_tokens_text'):
                 raise ValueError('study condition requires an unavailable native seeding hook: '+condition)
             parent=None

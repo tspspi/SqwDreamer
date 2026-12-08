@@ -24,6 +24,7 @@ the dataset or produce a portable review archive:
 ```sh
 python3.11 -m sqwdreamer inspect --storage runs/simulated --run RUN_ID
 python3.11 -m sqwdreamer inspect --storage runs/simulated --run RUN_ID --episode 0
+python3.11 -m sqwdreamer search --storage runs/simulated --run RUN_ID --query 'Adding' --role solver
 python3.11 -m sqwdreamer resume --storage runs/simulated --run RUN_ID --until export
 python3.11 -m sqwdreamer export-dataset --storage runs/simulated --run RUN_ID
 python3.11 -m sqwdreamer browse --storage runs/simulated --run RUN_ID
@@ -32,6 +33,14 @@ python3.11 -m sqwdreamer report --storage runs/simulated --runs RUN_ID
 
 Simulation checks orchestration and recovery. It does not train a model and is
 never evidence of GPU execution or learning.
+Inspection, searching, comparison and report generation use a read-only database
+snapshot and remain available while the coordinator holds its writer lock.
+
+An expired wall-time allocation can be explicitly renewed with
+`resume --allocation-seconds N`. This records a new allocation and keeps frozen
+configuration, dataset membership and previous token charges unchanged. It never
+relaunches an ambiguous native job. New rounds with larger batches are new runs
+linked to the study, not changes to an already frozen batch.
 
 ## Use an existing native inference service
 
@@ -106,6 +115,12 @@ advancement is not yet implemented. Full training currently refuses explicitly.
 Resource discovery supplies host RAM reserves and GPU inventory; a GPU inventory
 is not qualification of native execution or complete training fit.
 
+Selector policy `v2` rejects unchanged reformulations and requires a separate
+`reformulation_critic` pass in a fresh context, without solver answers. The role
+has its own configurable model and sampling settings. This checks model-judged
+equivalence; independently labelled diagnostics are still needed to measure
+selection accuracy. Existing saved decisions retain their original policy.
+
 ## Independent strands and guided discovery
 
 `study.strands` sets independent repetitions; `study.iterations` sets the planned
@@ -132,10 +147,20 @@ Merge this fragment into a resolved profile, then run:
 python3.11 -m sqwdreamer plan --config local/study.json
 ```
 
-The planner writes first-round profiles and a dependency graph. Later iterations
-wait for actual trained parent binding; the current implementation does not
-execute a study end to end. Iterations are correlated observations, whereas
-strands are the independent replication units.
+The planner writes first-round profiles and a dependency graph. The bounded
+`study-run --config local/study.json --allocation-seconds 3600` controller executes
+observation strands and resumes completed/unfinished slots. Increasing iterations,
+strand count or future episode counts extends the same study while preserving
+completed slots. A fresh time allocation preserves prior token charges.
+
+Learning strands require actual native recipes. Multiple learning rounds require
+explicit `study.policy: "fixed_lineage"` and
+`study.continuation: "cumulative_refit"`: exploration uses the preceding adapter,
+while training refits cumulative selected examples from the immutable original
+with reset optimizer state. This is not native optimizer continuation. The
+observation controller and dataset isolation have local tests; multi-round native
+learning execution still needs qualification. Iterations are correlated
+observations; strands are the independent replication units.
 
 Optional `seeding.initial_thought` guides generated question discovery. Its default
 is `null`; `thought_scope` is `first_round` or `every_round`. The exact hint is

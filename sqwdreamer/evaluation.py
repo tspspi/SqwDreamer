@@ -100,11 +100,16 @@ def evaluate(engine):
     references={}
     original_model=cfg['roles']['blind_solver']['model']
     original_cap=cfg['roles']['blind_solver']['max_tokens']
+    original_instruction=cfg['roles']['blind_solver'].get('instruction')
+    from .engine import target_instruction
+    cfg['roles']['blind_solver']['instruction']=target_instruction(cfg)
     parent_model='__parent_evaluation__'
     candidate_name='__candidate_evaluation__'
+    original_name='__original_evaluation__'
     cfg['roles']['blind_solver']['max_tokens']=cfg['evaluation']['max_tokens']
     try:
-        for name,reference in (('parent',parent_model),('candidate',candidate_name)):
+        passes=(('parent',parent_model),('candidate',candidate_name),('original',original_name)) if managed_mode else (('parent',parent_model),('candidate',candidate_name))
+        for name,reference in passes:
             managed=None
             try:
                 if managed_mode:
@@ -140,11 +145,15 @@ def evaluate(engine):
     finally:
         cfg['roles']['blind_solver']['model']=original_model
         cfg['roles']['blind_solver']['max_tokens']=original_cap
-        cfg['models'].pop(candidate_name,None);cfg['models'].pop(parent_model,None)
-        engine.clients.pop(parent_model,None);engine.clients.pop(candidate_name,None)
+        if original_instruction is None:cfg['roles']['blind_solver'].pop('instruction',None)
+        else:cfg['roles']['blind_solver']['instruction']=original_instruction
+        for name in (candidate_name,parent_model,original_name):
+            cfg['models'].pop(name,None);engine.clients.pop(name,None)
     result=paired(results,cfg['evaluation']['bootstrap_draws'],seed(cfg['master_seed'],'evaluation'))
     result.update(pairs=results,suite_hash=digest(labels),cold_endpoint_contacted=True,automatic_promotion=False,
                   cold_reload_verified=managed_mode,references=references)
+    if managed_mode:
+        result['candidate_vs_original']=paired([dict(row,parent=row['original']) for row in results],cfg['evaluation']['bootstrap_draws'],seed(cfg['master_seed'],'original-evaluation'))
     store.payload(rid,'evaluation.json',result)
     store.state(rid,'evaluated')
     return result

@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 from .util import digest, strict_json, file_hash
 
-ROLES = ("proposer", "solver", "critic", "reformulator", "blind_solver", "reviewer", "consolidator")
+ROLES = ("proposer", "solver", "critic", "reformulator", "reformulation_critic", "blind_solver", "reviewer", "consolidator")
 DEFAULTS = {
     "schema": 1, "experiment": "pilot", "purpose": "learning", "master_seed": 71403, "backend": "http",
     "storage": "runs", "episodes": 128, "branches": 4, "generations": 1, "generation": 0,
@@ -14,16 +14,17 @@ DEFAULTS = {
     "sampling": {"temperature": 0.8, "top_p": 0.95},
     "limits": {"generated_tokens": 1000000, "evaluation_tokens": 300000, "wall_seconds": 86400,
                "disk_bytes": 20000000000, "timeout_seconds": 600, "max_attempts": 2},
-    "selection": {"support": 3, "policy": "v1", "control_repairs": 1},
+    "selection": {"support": 3, "policy": "v2", "control_repairs": 1},
     "training": {"mode": "lora", "target": "final_with_derivation", "min_examples": 16,
-                 "max_supervised_tokens": 32768, "recipe": {}},
+                 "max_supervised_tokens": 32768, "recipe": {}, "label_inspector": None, "require_mask_audit": True},
     "evaluation": {"suite": None, "quarantine": None, "decision": "report_only", "max_tokens": 1024,
                    "approval_threshold": 0.8, "minimum_gain": 0.01, "bootstrap_draws": 10000},
     "execution": {"backend": "auto", "reserve_mib": 2048, "max_memory_mib": None},
     "review": {"rubric": "dream-content-v1", "dimensions": ["creative", "technical", "philosophical", "brutal", "moral", "amoral"]},
-    "study": {"family": "topic_learning", "class": "guided_learning", "strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}}},
+    "study": {"family": "topic_learning", "class": "guided_learning", "strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}},
+              "policy": "report_only", "continuation": "none", "cumulative_datasets": []},
 }
-MODEL_KEYS = {"url", "model", "variant", "fingerprint", "base_fingerprint", "bearer_token_env", "bearer_token_file", "package", "candidate_url", "candidate_model", "metadata_files"}
+MODEL_KEYS = {"url", "model", "variant", "fingerprint", "base_fingerprint", "lora_options", "bearer_token_env", "bearer_token_file", "package", "candidate_url", "candidate_model", "metadata_files"}
 RECIPE_KEYS = {"validate", "plan", "train", "resume", "receipt", "output_options", "gpu_required", "native_binary_sha256", "candidate_server"}
 
 
@@ -55,7 +56,7 @@ def load(path):
         raise ValueError('unknown experiment purpose')
     if cfg["branches"] != 4 or not 1 <= cfg["selection"]["support"] <= 4:
         raise ValueError("v1 uses four branches and support in 1..4")
-    if cfg["selection"]["policy"] != "v1" or cfg["selection"]["control_repairs"] not in (0, 1):
+    if cfg["selection"]["policy"] != "v2" or cfg["selection"]["control_repairs"] not in (0, 1):
         raise ValueError("unsupported selection policy or repair count")
     if cfg["training"]["mode"] not in ("lora", "ara", "full"):
         raise ValueError("unknown native training mode")
@@ -75,6 +76,15 @@ def load(path):
     for name in ("min_examples", "max_supervised_tokens"):
         if type(cfg["training"][name]) is not int or cfg["training"][name] < 1:
             raise ValueError("training." + name + " must be positive")
+    if type(cfg['training']['require_mask_audit']) is not bool:raise ValueError('require_mask_audit must be boolean')
+    inspector=cfg['training']['label_inspector']
+    if inspector is not None:
+        if not isinstance(inspector,list) or not inspector or not all(isinstance(s,str) and s for s in inspector):raise ValueError('invalid native label_inspector')
+        if inspector[0]=='ssh':
+            if len(inspector)!=4:raise ValueError('SSH label_inspector requires host, helper, package')
+        else:
+            if len(inspector)!=2:raise ValueError('local label_inspector requires helper and package')
+            inspector[:]=[str((path.parent/p).resolve()) for p in inspector]
     recipe = cfg["training"]["recipe"]
     if not isinstance(recipe, dict) or set(recipe) - RECIPE_KEYS:
         raise ValueError("unknown native recipe keys")
@@ -98,7 +108,7 @@ def load(path):
             raise ValueError("model name and immutable fingerprint required: " + name)
         if cfg["backend"] == "http" and not model.get("url", "").startswith(("http://", "https://")):
             raise ValueError("HTTP model requires an absolute endpoint URL")
-        for key in ("bearer_token_file", "package"):
+        for key in ("bearer_token_file", "package", "lora_options"):
             if model.get(key):
                 model[key] = str((path.parent / model[key]).resolve())
         if model.get('metadata_files'):
@@ -162,10 +172,19 @@ def load(path):
         raise ValueError('unknown experiment class')
     if cfg['study']['class']=='bare_continuation' and cfg['roles']['solver'].get('input_mode')!='raw':
         raise ValueError('bare continuation requires completion API and a raw-configured worker')
+    if cfg['study']['policy'] not in ('report_only','fixed_lineage') or cfg['study']['continuation'] not in ('none','cumulative_refit'):
+        raise ValueError('unsupported study policy or continuation semantics')
+    if not isinstance(cfg['study']['cumulative_datasets'],list):raise ValueError('cumulative_datasets must be a list')
+    for source in cfg['study']['cumulative_datasets']:
+        if not isinstance(source,dict) or set(source)!={'dataset','manifest'}:raise ValueError('cumulative sources require dataset and manifest')
+        for key in source:source[key]=str((path.parent/source[key]).resolve())
+    if cfg['study']['cumulative_datasets'] and cfg['study']['continuation']!='cumulative_refit':
+        raise ValueError('inherited data requires explicit cumulative_refit semantics')
     for key in ("suite", "quarantine"):
         if cfg["evaluation"][key]:
             cfg["evaluation"][key] = str((path.parent / cfg["evaluation"][key]).resolve())
     inputs=[p for p in (cfg['evaluation']['suite'],cfg['evaluation']['quarantine'],cfg['seeding']['questions_file']) if p]
+    inputs.extend(p for source in cfg['study']['cumulative_datasets'] for p in source.values())
     cfg['_input_hashes']={p:file_hash(p) for p in inputs}
     cfg['_implementation']=implementation()
     return cfg
