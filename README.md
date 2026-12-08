@@ -145,6 +145,17 @@ Full training currently refuses explicitly.
 Resource discovery supplies host RAM reserves and GPU inventory; a GPU inventory
 is not qualification of native execution or complete training fit.
 
+`profiles/native-ara.example.json` shows the distinct native ARA contract. Select
+an admitted module with the metadata helper's `modules` operation. ARA needs both
+reviewed positive and negative records, and limits capture input tokens through
+its native recipe rather than LoRA supervision counts. A checkpoint-only pause
+does not become a completed update: Dreamer requires completed fitting, finite
+objective values and an exported projection. Managed cold workers load that
+projection with SQW's `--ara` and a pinned SHA-256, rather than LoRA options.
+Only standalone single-module ARA is bound; multi-round ARA continuation remains
+unqualified and the study driver rejects it. A completed fit can increase its
+objective loss, and does not establish better model behavior.
+
 Selector policy `v2` rejects unchanged reformulations and requires a separate
 `reformulation_critic` pass in a fresh context, without solver answers. The role
 has its own configurable model and sampling settings. This checks model-judged

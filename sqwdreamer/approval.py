@@ -9,6 +9,7 @@ def policy(cfg):
     role=cfg['roles']['reviewer']
     model=cfg['models'][role['model']]
     return {'version':'self-approval-v1','rubric':cfg['evaluation']['approval_rubric'],
+            'adaptation_mode':cfg['training']['mode'],'training_target':cfg['training']['target'],
             'source':cfg['evaluation']['approval_source'],
             'assessment_questions':cfg['_input_hashes'].get(cfg['evaluation'].get('approval_questions') or cfg['evaluation']['suite']),
             'threshold':cfg['evaluation']['approval_threshold'],'repeats':cfg['evaluation']['approval_repeats'],

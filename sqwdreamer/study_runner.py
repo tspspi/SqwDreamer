@@ -15,6 +15,8 @@ def identifier(cfg):
                    cfg['study']['conditions'],cfg['seeding'],cfg['sampling'],cfg['roles'],
                    {name:model['fingerprint'] for name,model in cfg['models'].items()},
                    cfg['training']['mode'],cfg['training']['target']])[:20]
+    if cfg['selection'].get('review_all') or cfg['selection']['support']!=3:
+        base=digest([base,'selection',cfg['selection']])[:20]
     if cfg['evaluation']['decision']=='self_approval':
         from .approval import policy
         return digest([base,'self_approval',policy(cfg),cfg['_input_hashes'].get(cfg['evaluation'].get('approval_questions') or cfg['evaluation']['suite'])])[:20]
@@ -98,7 +100,10 @@ def candidate(store,rid,cfg):
     for path,expected in manifest['files'].items():
         if file_hash(path)!=expected:raise Halt('candidate artifact changed')
     base=cfg['models'][cfg['roles']['solver']['model']]
-    return {'run':rid,'options':str(root/'native-output/adapters/lora-options.json'),
+    mode=cfg['training']['mode']
+    path=root/'native-output/adapters/lora-options.json' if mode=='lora' else Path(manifest['projection'])
+    if not path.is_file():raise Halt('native candidate application asset is missing')
+    return {'run':rid,'mode':mode,'options':str(path) if mode=='lora' else None,'ara_projection':str(path) if mode=='ara' else None,
             'files':manifest['files'],'fingerprint':digest([base.get('base_fingerprint',base['fingerprint']),manifest['files']]),
             'dataset':str(root/'dataset.jsonl'),'manifest':str(root/'dataset-manifest.json')}
 

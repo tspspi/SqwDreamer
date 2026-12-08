@@ -12,9 +12,15 @@ def prepare_evaluation(engine,roles=('parent','candidate')):
     native=cfg['training']['recipe'].get('candidate_server')
     if not native:return None
     model=cfg['models'][cfg['roles']['solver']['model']]
+    mode=cfg['training']['mode']
     if cfg.get('purpose')=='evaluation':
         from .reassessment import candidate_options
         options=candidate_options(engine)
+    elif mode=='ara':
+        manifest=store.read(rid,'native-output-manifest.json')
+        options=Path(manifest['projection'])
+        if manifest.get('mode')!='ara' or manifest.get('files')!={str(options):file_hash(options)}:
+            raise Halt('native ARA output identity changed')
     else:options=store.root/rid/'native-output/adapters/lora-options.json'
     if not options.is_file():raise Halt('candidate options missing before cold evaluation')
     base=json.loads(Path(native['config']).read_text())
@@ -47,9 +53,10 @@ def prepare_evaluation(engine,roles=('parent','candidate')):
                 while (role_root/f'state-{number}').exists():number+=1
                 state=role_root/f'state-{number}'
         atomic(pointer,{'path':str(state)})
-        selected_options=options if role=='candidate' else (model.get('lora_options') if role=='parent' else None)
+        selected_options=options if role=='candidate' else (model.get('lora_options' if mode=='lora' else 'ara_projection') if role=='parent' else None)
         store.payload(rid,'evaluation-worker-launch.json',{'owners':owners+[{'state':str(state),'pending':True}]})
-        owner=workers.start(native['binary'],native_config,state,60,selected_options)
+        if mode=='ara':owner=workers.start(native['binary'],native_config,state,60,ara_projection=selected_options)
+        else:owner=workers.start(native['binary'],native_config,state,60,selected_options)
         owners.append(owner)
         store.payload(rid,'evaluation-worker-launch.json',{'owners':owners})
         host=value.get('host','127.0.0.1')
@@ -59,7 +66,7 @@ def prepare_evaluation(engine,roles=('parent','candidate')):
                           'variant':model.get('variant'),'fingerprint':digest([model['fingerprint'],owner['adapter_files'],owner['binary_sha256']]),
                           'bearer_token_file':str(Path(owner['state'])/'owned-worker.token')}
         references[role]['fingerprint']=digest([model.get('base_fingerprint',model['fingerprint']),owner['adapter_files'],owner['binary_sha256'],effective_settings])
-    result={'references':references,'owners':owners,'cold_reload_verified':True,'native_options_sha256':file_hash(options),
+    result={'references':references,'owners':owners,'cold_reload_verified':True,'native_options_sha256':file_hash(options),'adaptation_mode':mode,
             'scope':'native startup admitted the full adapter list on an isolated candidate; this is not evidence of improvement'}
     store.payload(rid,'evaluation-worker-receipt.json',result)
     store.event(rid,'evaluation_workers_ready',result)

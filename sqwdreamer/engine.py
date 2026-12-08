@@ -262,7 +262,9 @@ class Engine:
                 from .selection import normalize
                 try:compatible=normalize((ep.get('blind') or {})['answer'],q['answer_kind'])==answer
                 except (KeyError,ValueError,TypeError,ZeroDivisionError):compatible=False
-                for branch in members[:2] if compatible else []:
+                reviewed=range(len(ep['solutions'])) if self.cfg['selection'].get('review_all') else members[:2]
+                for branch in reviewed if compatible else []:
+                    if not ep['solutions'][branch].get('solution') or ep['solutions'][branch]['finish_reason']!='stop':continue
                     if str(branch) not in ep['critics']:
                         ep['critics'][str(branch)] = self.control(number,'critic',canonical({'question':q['question'],'solution':ep['solutions'][branch]['solution']}),branch) or {}
                         self.store.save_episode(self.rid,number,ep)

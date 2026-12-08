@@ -147,6 +147,9 @@ The inspected ARA runtime uses `--ara`/`--ara-sha256`, distinct from LoRA option
 `src/ara_configuration.c:sqw_ara_configuration_target_supported` admits specified
 attention and linear-attention projection modules; do not guess arbitrary tensor
 names. GPU capture and GPU linear fitting are independent trainer controls.
-Capture itself is not resumable. Dreamer's contrast export exists, but its
-current managed candidate lifecycle remains LoRA-specific; ARA train/apply/cold
-reload and strand execution still require qualification.
+Capture itself is not resumable. Dreamer's contrast export and standalone
+single-module completion/cold-worker binding exist. Native fit completion and
+projection integrity do not establish better outputs; multi-round ARA execution
+and representative behavioral qualification remain open. The ARA example enables
+explicit all-branch reviews to collect material-error negatives rather than
+assuming every minority answer is flawed.

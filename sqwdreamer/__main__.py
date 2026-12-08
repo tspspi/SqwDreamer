@@ -28,6 +28,9 @@ def execute(store,rid,until):
                 raise Halt('native validate/train recipe required before allocating collection for a training run; use --until select for collection only')
             if engine.cfg['training']['mode']=='full':
                 raise Halt('full fine-tuning binding is not qualified; no collection dispatched')
+            expected='streamyqwen-train-'+engine.cfg['training']['mode']
+            if any(not Path(recipe[phase][0]).name.startswith(expected) for phase in ('validate','train')):
+                raise Halt('native recipe executable differs from the selected adaptation mode; no collection dispatched')
             if engine.cfg['training']['mode']=='lora' and engine.cfg['training'].get('require_mask_audit',True) and not engine.cfg['training'].get('label_inspector'):
                 raise Halt('native label_inspector required before training allocation; collection-only mode remains available')
         if stage in ('planned','collecting'):

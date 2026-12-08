@@ -1,5 +1,6 @@
 """Opaque native jobs. No tensor, adapter or checkpoint implementation lives here."""
 import json
+import math
 import os
 import platform
 import shutil
@@ -76,6 +77,18 @@ def native_events(path):
 def exported_pause(events):
     return any(row.get('event')=='paused' and row.get('durable') is True and
                type(row.get('exported')) is int and row['exported']>0 and row.get('steps',0)>0 for row in events)
+
+
+def ara_export(events,run,output):
+    final=[value for value in events if 'complete' in value and 'steps' in value]
+    if not final or final[-1]['complete'] is not True or type(final[-1]['steps']) is not int or final[-1]['steps']<1:
+        raise Halt('native ARA update has no completed fit; retain its checkpoint for explicit native resume')
+    if any(isinstance(final[-1].get(key),bool) or not isinstance(final[-1].get(key),(int,float)) or not math.isfinite(final[-1][key]) for key in ('initial_loss','final_loss')):
+        raise Halt('native ARA fit returned invalid objective values')
+    projection=(Path(run)/'projection.sqw').resolve()
+    if Path(output).resolve() not in projection.parents or not projection.is_file() or projection.stat().st_size==0:
+        raise Halt('native ARA fit did not publish an isolated projection')
+    return {str(projection):file_hash(projection)},final[-1]
 
 
 def verify_label_audit(audit):
@@ -204,6 +217,8 @@ def train(engine):
     if not recipe.get('validate') or not recipe.get('train'):
         raise Halt('native recipe must provide actual validate and train argument arrays')
     model = cfg['models'][cfg['roles']['solver']['model']]
+    if model.get('ara_projection'):
+        raise Halt('ARA-context training continuation is not qualified; no native update dispatched')
     if model.get('lora_options') and cfg.get('study',{}).get('continuation')!='cumulative_refit':
         raise Halt('new-data adapter warm start is not qualified; explicitly select cumulative_refit or use native resume on the unchanged dataset')
     package = Path(model.get('package','')).resolve()
@@ -264,6 +279,8 @@ def train(engine):
             if not summaries:
                 raise Halt('native validation produced no recognized data_validated receipt')
             summary = summaries[-1]
+            if cfg['training']['mode']=='ara' and any(type(summary.get(key)) is not int or summary[key]<1 for key in ('positive_examples','negative_examples')):
+                raise Halt('native ARA validation needs both positive and negative examples')
             count = summary.get('supervised_tokens')
             if cfg['training']['mode']=='lora' and (type(count) is not int or count<1):
                 raise Halt('native LoRA validation did not report positive supervised-token count')
@@ -290,6 +307,11 @@ def train(engine):
         output_manifest=adapter_manifest(options,output)
         store.payload(rid,'native-output-manifest.json',{'parent_fingerprint':model.get('base_fingerprint',model['fingerprint']),
                                                        'exploration_parent_fingerprint':model['fingerprint'],'files':output_manifest})
+    elif cfg['training']['mode']=='ara':
+        output_manifest,fit=ara_export(events,values['run'],output)
+        store.payload(rid,'native-ara-fit.json',fit)
+        store.payload(rid,'native-output-manifest.json',{'mode':'ara','parent_fingerprint':model.get('base_fingerprint',model['fingerprint']),
+                                                       'projection':str((Path(values['run'])/'projection.sqw').resolve()),'files':output_manifest})
     result = {'simulated':False,'native_job_completed':True,'cold_reload_verified':False,
               'source_metadata_before':before,'source_metadata_after':after,'source_bytes_verified':False,'output':str(output),
               'exported_files':len(output_manifest),'native_exit':receipt['returncode']}

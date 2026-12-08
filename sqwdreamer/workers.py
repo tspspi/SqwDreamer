@@ -31,8 +31,9 @@ def verify_owner(owner):
     return True
 
 
-def start(binary,config,state,timeout=60,lora_options=None):
+def start(binary,config,state,timeout=60,lora_options=None,ara_projection=None):
     import fcntl
+    if lora_options and ara_projection:raise ValueError('select one native adaptation mode per owned worker')
     state=Path(state).resolve();state.mkdir(parents=True,exist_ok=True)
     with open(state/'control.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -44,6 +45,9 @@ def start(binary,config,state,timeout=60,lora_options=None):
             expected_options=str(Path(lora_options).resolve()) if lora_options else None
             if owner.get('lora_options')!=expected_options:
                 raise RuntimeError('owned worker adapter selection differs')
+            expected_projection=str(Path(ara_projection).resolve()) if ara_projection else None
+            if owner.get('ara_projection')!=expected_projection:
+                raise RuntimeError('owned worker ARA selection differs')
             if verify_owner(owner):return dict(owner,reused=True)
             raise RuntimeError('previous owned worker exited; retain its evidence and use a new state directory')
         if (state/'launch-intent.json').exists():
@@ -59,6 +63,11 @@ def start(binary,config,state,timeout=60,lora_options=None):
             lora_options=Path(lora_options).resolve()
             adapter_files=adapter_manifest(lora_options,lora_options.parent)
             argv+=['--lora-options',str(lora_options)]
+        if ara_projection:
+            ara_projection=Path(ara_projection).resolve()
+            pin=file_hash(ara_projection)
+            adapter_files={str(ara_projection):pin}
+            argv+=['--ara',str(ara_projection),'--ara-sha256',pin]
         check=subprocess.run(argv+['--check-config'],capture_output=True,text=True,timeout=30)
         atomic(state/'check-config.json',{'returncode':check.returncode,'stdout':check.stdout,'stderr':check.stderr})
         if check.returncode:raise ValueError('native server configuration refused; inspect check-config receipt')
@@ -96,7 +105,8 @@ def start(binary,config,state,timeout=60,lora_options=None):
         owner={'pid':child.pid,'process_identity':identity,'binary':str(binary),'config':str(config),
                'binary_sha256':file_hash(binary),'config_sha256':file_hash(config),'started':time.time(),
                'state':str(state),'owned':True,'ready':False,'adapter_files':adapter_files,
-               'lora_options':str(lora_options) if lora_options else None}
+               'lora_options':str(lora_options) if lora_options else None,
+               'ara_projection':str(ara_projection) if ara_projection else None}
         atomic(owner_file,owner)
         deadline=time.monotonic()+timeout
         while time.monotonic()<deadline:

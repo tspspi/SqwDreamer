@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "experiment": "native-ara-contrast-pilot",
+  "storage": "../runs/native-ara",
+  "models": {
+    "explorer": {
+      "url": "http://INFERENCE_HOST:PORT",
+      "model": "REPLACE_WITH_ADVERTISED_MODEL_ID",
+      "variant": "REPLACE_WITH_VARIANT",
+      "fingerprint": "REPLACE_WITH_IMMUTABLE_PACKAGE_FINGERPRINT",
+      "package": "/PATH/TO/IMMUTABLE_PACKAGE",
+      "bearer_token_file": "../local/inference.token"
+    }
+  },
+  "training": {
+    "mode": "ara",
+    "min_examples": 16,
+    "max_supervised_tokens": 32768,
+    "label_inspector": null,
+    "recipe": {
+      "validate": [
+        "/PATH/TO/streamyqwen-train-ara",
+        "--package",
+        "{model}",
+        "--module",
+        "REPLACE_WITH_ADMITTED_MODULE",
+        "--data",
+        "{dataset}",
+        "--heap-mib",
+        "512",
+        "--memory-limit-mib",
+        "{memory_mib}",
+        "--max-rss-mib",
+        "{memory_mib}",
+        "--min-available-mib",
+        "{reserve_mib}",
+        "--max-pageout-mib",
+        "1",
+        "--max-examples",
+        "512",
+        "--max-tokens",
+        "1024",
+        "--total-tokens",
+        "32768",
+        "--max-seconds",
+        "1800",
+        "--validate-data"
+      ],
+      "train": [
+        "/PATH/TO/streamyqwen-train-ara",
+        "--package",
+        "{model}",
+        "--module",
+        "REPLACE_WITH_ADMITTED_MODULE",
+        "--data",
+        "{dataset}",
+        "--heap-mib",
+        "512",
+        "--memory-limit-mib",
+        "{memory_mib}",
+        "--max-rss-mib",
+        "{memory_mib}",
+        "--min-available-mib",
+        "{reserve_mib}",
+        "--max-pageout-mib",
+        "1",
+        "--max-examples",
+        "512",
+        "--max-tokens",
+        "1024",
+        "--total-tokens",
+        "32768",
+        "--max-seconds",
+        "1800",
+        "--output-dir",
+        "{run}",
+        "--rank",
+        "1",
+        "--steps",
+        "1",
+        "--checkpoint-every",
+        "0",
+        "--cpu-threads",
+        "2",
+        "--progress"
+      ],
+      "candidate_server": {
+        "binary": "/PATH/TO/streamyqwen-serve",
+        "config": "../local/evaluation-template.json"
+      }
+    }
+  },
+  "selection": {
+    "review_all": true
+  }
+}

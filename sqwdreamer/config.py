@@ -14,7 +14,7 @@ DEFAULTS = {
     "sampling": {"temperature": 0.8, "top_p": 0.95},
     "limits": {"generated_tokens": 1000000, "evaluation_tokens": 300000, "wall_seconds": 86400,
                "disk_bytes": 20000000000, "timeout_seconds": 600, "max_attempts": 2},
-    "selection": {"support": 3, "policy": "v2", "control_repairs": 1},
+    "selection": {"support": 3, "policy": "v2", "control_repairs": 1, "review_all": False},
     "training": {"mode": "lora", "target": "final_with_derivation", "min_examples": 16,
                  "max_supervised_tokens": 32768, "recipe": {}, "label_inspector": None, "require_mask_audit": True},
     "evaluation": {"suite": None, "quarantine": None, "decision": "report_only", "max_tokens": 1024, "source_run": None,
@@ -26,7 +26,7 @@ DEFAULTS = {
     "study": {"family": "topic_learning", "class": "guided_learning", "strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}},
               "policy": "report_only", "continuation": "none", "cumulative_datasets": []},
 }
-MODEL_KEYS = {"url", "model", "variant", "fingerprint", "base_fingerprint", "lora_options", "bearer_token_env", "bearer_token_file", "package", "candidate_url", "candidate_model", "metadata_files"}
+MODEL_KEYS = {"url", "model", "variant", "fingerprint", "base_fingerprint", "lora_options", "ara_projection", "bearer_token_env", "bearer_token_file", "package", "candidate_url", "candidate_model", "metadata_files"}
 RECIPE_KEYS = {"validate", "plan", "train", "resume", "receipt", "output_options", "gpu_required", "native_binary_sha256", "candidate_server"}
 
 
@@ -65,6 +65,7 @@ def load(path):
         raise ValueError("v1 uses four branches and support in 1..4")
     if cfg["selection"]["policy"] != "v2" or cfg["selection"]["control_repairs"] not in (0, 1):
         raise ValueError("unsupported selection policy or repair count")
+    if type(cfg['selection']['review_all']) is not bool:raise ValueError('review_all must be boolean')
     if cfg["training"]["mode"] not in ("lora", "ara", "full"):
         raise ValueError("unknown native training mode")
     if cfg["training"]["target"] not in ("final_with_derivation", "answer_only", "reasoning_plus_final"):
@@ -121,7 +122,7 @@ def load(path):
             raise ValueError("model name and immutable fingerprint required: " + name)
         if cfg["backend"] == "http" and not model.get("url", "").startswith(("http://", "https://")):
             raise ValueError("HTTP model requires an absolute endpoint URL")
-        for key in ("bearer_token_file", "package", "lora_options"):
+        for key in ("bearer_token_file", "package", "lora_options", "ara_projection"):
             if model.get(key):
                 model[key] = str((path.parent / model[key]).resolve())
         if model.get('package'):
@@ -207,6 +208,14 @@ def load(path):
     inputs=[p for p in (cfg['evaluation']['suite'],cfg['evaluation']['quarantine'],cfg['evaluation']['approval_questions'],cfg['seeding']['questions_file']) if p]
     inputs.extend(p for source in cfg['study']['cumulative_datasets'] for p in source.values())
     cfg['_input_hashes']={p:file_hash(p) for p in inputs}
+    for model in cfg['models'].values():
+        cfg['_input_hashes'].update({p:file_hash(p) for p in model.get('metadata_files',[]) if Path(p).is_file()})
+        if model.get('lora_options') and Path(model['lora_options']).is_file():
+            from .native import adapter_manifest
+            options=Path(model['lora_options'])
+            cfg['_input_hashes'].update(adapter_manifest(options,options.parent))
+        if model.get('ara_projection') and Path(model['ara_projection']).is_file():
+            cfg['_input_hashes'][model['ara_projection']]=file_hash(model['ara_projection'])
     cfg['_implementation']=implementation()
     cfg['_working_directory']=str(Path.cwd())
     return cfg

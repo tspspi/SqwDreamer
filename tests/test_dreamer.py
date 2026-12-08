@@ -38,6 +38,17 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_native_parent_adapter_bytes_are_pinned(self):
+        output=self.root/'adapter';output.mkdir()
+        asset=output/'projection.sqwlr';asset.write_bytes(b'authored fixture')
+        options=output/'lora-options.json'
+        atomic(options,{'path_base':'options','lora':[{'path':asset.name,'scale':1,'sha256':file_hash(asset)}]})
+        cfg=self.config({'models':{'fixture':{'model':'fixture','fingerprint':'fixture-v1','lora_options':str(options)}}})
+        self.assertIn(str(asset),cfg['_input_hashes'])
+        asset.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError,'pinned input'):
+            verify_inputs(cfg)
+
     def test_storage_cannot_write_into_or_contain_an_immutable_package(self):
         package=self.root/'immutable';package.mkdir()
         marker=package/'original';marker.write_text('unchanged')
@@ -422,6 +433,42 @@ class SelectionTests(unittest.TestCase):
 
 
 class RecoveryTests(Workspace):
+    def test_ara_requires_completed_fit_and_isolated_export(self):
+        from sqwdreamer.native import ara_export
+        output=self.root/'output';run=output/'run';run.mkdir(parents=True)
+        projection=run/'projection.sqw';projection.write_bytes(b'authored opaque projection fixture')
+        event={'complete':True,'steps':1,'initial_loss':1.0,'final_loss':2.0}
+        files,result=ara_export([event],run,output)
+        self.assertEqual(files,{str(projection):file_hash(projection)})
+        self.assertEqual(result['final_loss'],2.0)  # Completion is not an improvement claim.
+        for change in ({'complete':False},{'steps':0},{'final_loss':float('nan')}):
+            with self.assertRaises(Halt):ara_export([dict(event,**change)],run,output)
+        projection.unlink()
+        with self.assertRaisesRegex(Halt,'isolated projection'):
+            ara_export([event],run,output)
+
+    def test_ara_worker_uses_native_asset_argument_and_rejects_changed_bytes(self):
+        from types import SimpleNamespace
+        from sqwdreamer.workers import start
+        binary=self.root/'streamyqwen-serve-fixture';binary.write_bytes(b'authored worker fixture')
+        config=self.root/'native.json';atomic(config,{'host':'127.0.0.1','port':18119,'model_id':'fixture'})
+        asset=self.root/'projection.sqw';asset.write_bytes(b'authored opaque ARA fixture')
+        child=SimpleNamespace(pid=123456,poll=lambda:None)
+        with (patch('sqwdreamer.workers.subprocess.run',return_value=SimpleNamespace(returncode=0,stdout='',stderr='')),
+              patch('sqwdreamer.workers.subprocess.Popen',return_value=child) as launch,
+              patch('sqwdreamer.workers.socket.create_connection',side_effect=OSError('no endpoint')),
+              patch('sqwdreamer.workers.process_identity',return_value='owned fixture process'),
+              patch.object(HTTPBackend,'probe',return_value={'fixture':True})):
+            owner=start(binary,config,self.root/'state',ara_projection=asset)
+            argv=launch.call_args.args[0]
+            self.assertIn('--ara',argv);self.assertNotIn('--lora-options',argv)
+            self.assertEqual(argv[argv.index('--ara-sha256')+1],file_hash(asset))
+            self.assertEqual(owner['adapter_files'],{str(asset):file_hash(asset)})
+            asset.write_bytes(b'changed')
+            with self.assertRaisesRegex(RuntimeError,'adapter identity changed'):
+                start(binary,config,self.root/'state',ara_projection=asset)
+            self.assertEqual(launch.call_count,1)
+
     def test_native_worker_imports_correct_package_when_embedded_elsewhere(self):
         import subprocess,sys
         engine=self.engine()
@@ -836,8 +883,55 @@ with patch('sqwdreamer.config.implementation',return_value='different-version'):
         self.assertEqual(sum(row['positive'] is False for row in rows),1)
         self.assertEqual(manifest['mode'],'ara')
 
+    def test_explicit_all_branch_review_can_collect_a_critic_checked_negative(self):
+        engine=self.engine({'episodes':1,'training':{'mode':'ara','min_examples':1},'selection':{'review_all':True}})
+        original=FakeBackend.generate;solvers=0
+        def generate(client,role,content,settings,random_seed):
+            nonlocal solvers
+            reply=original(client,role,content,settings,random_seed)
+            value=json.loads(reply['final'])
+            if role=='solver':
+                solvers+=1
+                if solvers==4:value={'answer':str(int(value['answer'])+1),'derivation':'Authored invalid addition step.'}
+            if role=='critic' and json.loads(content)['solution']['derivation']=='Authored invalid addition step.':
+                value={'verdict':'fail','severity':'material','objection':'The stated addition is off by one.'}
+            reply['final']=canonical(value)
+            return reply
+        with patch.object(FakeBackend,'generate',generate):engine.collect()
+        manifest=engine.export()
+        rows=[json.loads(line) for line in (engine.store.root/engine.rid/'dataset.jsonl').read_text().splitlines()]
+        self.assertEqual(sum(row['positive'] is True for row in rows),1)
+        self.assertEqual(sum(row['positive'] is False for row in rows),1)
+        self.assertEqual(manifest['rows'],2)
+        self.assertEqual(len(engine.store.episode(engine.rid,0)['critics']),4)
+
+    def test_wrong_native_recipe_mode_fails_before_collection(self):
+        from sqwdreamer.__main__ import execute
+        engine=self.engine({'backend':'http','models':{'fixture':{'model':'fixture','fingerprint':'fixture-v1','url':'http://localhost:12345'}},
+                            'training':{'mode':'ara','recipe':{'validate':['streamyqwen-train-lora'],'train':['streamyqwen-train-lora']}}})
+        result=execute(engine.store,engine.rid,'train')
+        self.assertEqual(result['status'],'interrupted')
+        self.assertIn('executable differs',result['reason'])
+        self.assertEqual(engine.store.db.execute('SELECT count(*) FROM requests').fetchone()[0],0)
+
 
 class ReportTests(Workspace):
+    def test_managed_ara_candidate_uses_projection_instead_of_lora_options(self):
+        from sqwdreamer.lifecycle import prepare_evaluation
+        template=self.root/'native-template.json';atomic(template,{'port':18119})
+        engine=self.engine({'models':{'fixture':{'model':'fixture','fingerprint':'fixture-v1','package':str(self.root/'immutable')}},
+                            'training':{'mode':'ara','recipe':{'candidate_server':{'binary':'native-serve','config':str(template)}}}})
+        projection=engine.store.root/engine.rid/'native-output/run/projection.sqw'
+        projection.parent.mkdir(parents=True);projection.write_bytes(b'authored opaque ARA fixture')
+        files={str(projection):file_hash(projection)}
+        engine.store.payload(engine.rid,'native-output-manifest.json',{'mode':'ara','projection':str(projection),'files':files})
+        owner={'adapter_files':files,'binary_sha256':'fixture-native-build','state':str(self.root/'owned-state')}
+        with patch('sqwdreamer.workers.start',return_value=owner) as start:
+            result=prepare_evaluation(engine,roles=('candidate',))
+        self.assertEqual(start.call_args.kwargs['ara_projection'],projection)
+        self.assertEqual(result['adaptation_mode'],'ara')
+        self.assertTrue(result['cold_reload_verified'])
+
     def test_unlabelled_assessment_does_not_invent_independent_scores(self):
         from sqwdreamer.evaluation import evaluate
         questions=self.root/'assessment.jsonl'
