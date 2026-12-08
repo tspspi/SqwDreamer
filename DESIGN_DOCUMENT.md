@@ -479,6 +479,24 @@ An explicit fixed-lineage research mode may explore neutral candidates in a
 separate namespace while keeping Stable unchanged; this policy must be selected
 before the run and must not be mistaken for qualification.
 
+For the first guided pilot, the selected area is engineering arithmetic involving
+circuits and mechanics. Keep independently labelled diagnostic questions out of
+training. Agree on the concrete batch and iteration budget after measuring the
+native collection, update and cold-evaluation path. The noon report on 8 December
+2026 (Europe/Vienna) is an intermediate snapshot: agreed experiments may keep
+running on the GPU host for the remaining day. Use bounded, renewable execution
+allocations and record unfinished work explicitly in the report. The separate
+chat-dreaming and bare-continuation conditions receive no engineering-topic seed.
+
+For native handoff checks, `study.manage_initial_worker: true` also places the
+first round on an owned explorer using the candidate-server template. Subsequent
+rounds use that template with their verified parent adapter; control roles retain
+their configured frozen endpoint. Pin template and binary bytes before launching.
+For supplied-question experiments, the source index is
+`supplied_offset + generation * supplied_round_stride + episode`. Both options
+default to zero for compatibility. A nonzero stride must cover the entire batch;
+source exhaustion stops the run instead of wrapping or repeating questions.
+
 ### Opt-in self-approval experiment
 
 Support `--self-approval`, equivalent to setting `evaluation.decision` to

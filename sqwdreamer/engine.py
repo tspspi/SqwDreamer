@@ -169,10 +169,11 @@ class Engine:
         value_seed = seed(self.cfg['master_seed'],self.cfg['experiment'],self.cfg['generation'],number,'seed')
         if settings['strategy'] == 'supplied':
             items = [strict_json(line) for line in Path(settings['questions_file']).read_text().splitlines() if line.strip()]
-            if number >= len(items):
+            index=settings.get('supplied_offset',0)+self.cfg['generation']*settings.get('supplied_round_stride',0)+number
+            if index >= len(items):
                 raise Halt('supplied question source exhausted')
-            q = items[number]
-            return {'strategy':'supplied','source_hash':digest(items),'seed':value_seed}, q
+            q = items[index]
+            return {'strategy':'supplied','source_hash':digest(items),'source_index':index,'seed':value_seed}, q
         rng = random.Random(value_seed)
         if settings['strategy']=='random_tokens_text':
             from .token_seeds import sample

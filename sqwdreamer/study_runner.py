@@ -11,10 +11,17 @@ from .config import load
 
 
 def identifier(cfg):
+    seeding=dict(cfg['seeding'])
+    # Default additions must not hide an unfinished study from saved-source recovery.
+    for key in ('supplied_offset','supplied_round_stride'):
+        if not seeding.get(key):seeding.pop(key,None)
     base=digest([cfg['experiment'],cfg['master_seed'],cfg['backend'],cfg['purpose'],cfg['study']['family'],cfg['study']['class'],
-                   cfg['study']['conditions'],cfg['seeding'],cfg['sampling'],cfg['roles'],
+                   cfg['study']['conditions'],seeding,cfg['sampling'],cfg['roles'],
                    {name:model['fingerprint'] for name,model in cfg['models'].items()},
                    cfg['training']['mode'],cfg['training']['target']])[:20]
+    if cfg['study'].get('manage_initial_worker'):
+        server=cfg['training']['recipe']['candidate_server']
+        base=digest([base,'managed_initial_worker',server,{p:cfg['_input_hashes'].get(p) for p in server.values()}])[:20]
     if cfg['selection'].get('review_all') or cfg['selection']['support']!=3:
         base=digest([base,'selection',cfg['selection']])[:20]
     if cfg['evaluation']['decision']=='self_approval':
@@ -77,12 +84,13 @@ def explorer_spec(cfg,parent,directory):
     cfg['models']['__strand_explorer__']=model
     for role in ('proposer','solver','consolidator'):
         if cfg['roles'][role]['model']==base_name:cfg['roles'][role]['model']='__strand_explorer__'
-    return {'binary':server['binary'],'config':str(config),'config_sha256':file_hash(config),
+    return {'binary':server['binary'],'binary_sha256':file_hash(server['binary']),'config':str(config),'config_sha256':file_hash(config),
             'state':str(state),'options':parent['options']}
 
 
 def start_explorer(spec):
     if file_hash(spec['config'])!=spec['config_sha256']:raise Halt('frozen explorer configuration changed')
+    if spec.get('binary_sha256') and file_hash(spec['binary'])!=spec['binary_sha256']:raise Halt('frozen explorer binary changed')
     state=Path(spec['state'])
     pointer=state.parent/'active-state.json'
     if pointer.exists():state=Path(json.loads(pointer.read_text())['path'])
@@ -110,6 +118,8 @@ def candidate(store,rid,cfg):
 
 def run(cfg,store,allocation_seconds=None,until='evaluate'):
     from .__main__ import execute
+    from .config import verify_inputs
+    verify_inputs(cfg)
     if cfg['evaluation']['decision']=='self_approval' and cfg['purpose']!='learning':
         raise Halt('self-approval requires a learning study')
     if cfg['purpose']=='learning':
@@ -164,13 +174,17 @@ def run(cfg,store,allocation_seconds=None,until='evaluate'):
                     current['limits']['generated_tokens']=remaining_generation
                     current['limits']['evaluation_tokens']=remaining_evaluation
                     spec=None
-                    if generation and current['purpose']=='learning':
-                        if not parent:raise Halt('previous round has no verified candidate')
-                        for path,expected in parent['files'].items():
-                            if file_hash(path)!=expected:raise Halt('previous candidate changed')
-                        current['study']['cumulative_datasets']=[{'dataset':parent['dataset'],'manifest':parent['manifest']}]
-                        for path in (parent['dataset'],parent['manifest']):current['_input_hashes'][path]=file_hash(path)
-                        spec=explorer_spec(current,parent,store.root/sid/'workers'/digest(slot_key)[:20])
+                    if current['purpose']=='learning':
+                        if generation:
+                            if not parent:raise Halt('previous round has no verified candidate')
+                            for path,expected in parent['files'].items():
+                                if file_hash(path)!=expected:raise Halt('previous candidate changed')
+                            current['study']['cumulative_datasets']=[{'dataset':parent['dataset'],'manifest':parent['manifest']}]
+                            for path in (parent['dataset'],parent['manifest']):current['_input_hashes'][path]=file_hash(path)
+                        if generation or current['study']['manage_initial_worker']:
+                            base=current['models'][current['roles']['solver']['model']]
+                            reference=parent if generation else {'fingerprint':base['fingerprint'],'options':base.get('lora_options')}
+                            spec=explorer_spec(current,reference,store.root/sid/'workers'/digest(slot_key)[:20])
                     profile=store.root/sid/'profiles'/(digest([slot_key,current])+'.json')
                     atomic(profile,{key:value for key,value in current.items() if not key.startswith('_')})
                     current=load(profile)

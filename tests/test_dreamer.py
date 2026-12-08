@@ -38,6 +38,42 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_supplied_round_schedule_preserves_fresh_questions_and_legacy_identity(self):
+        from sqwdreamer.study_runner import identifier
+        questions=self.root/'questions.jsonl'
+        questions.write_text(''.join(canonical({'question':f'Question {i}','domain':'fixture','answer_kind':'integer','abstain':False})+'\n' for i in range(6)))
+        engine=self.engine({'episodes':2,'generation':1,'seeding':{'strategy':'supplied','questions_file':str(questions),'supplied_offset':1,'supplied_round_stride':2}})
+        evidence,question=engine.question(1)
+        self.assertEqual(question['question'],'Question 4')
+        self.assertEqual(evidence['source_index'],4)
+        with self.assertRaises(Halt):engine.question(3)
+        with self.assertRaisesRegex(ValueError,'whole batch'):
+            self.config({'episodes':2,'seeding':{'strategy':'supplied','questions_file':str(questions),'supplied_round_stride':1}})
+        current=self.config();legacy=json.loads(canonical(current))
+        for key in ('supplied_offset','supplied_round_stride'):legacy['seeding'].pop(key)
+        legacy['study'].pop('manage_initial_worker')
+        self.assertEqual(identifier(current),identifier(legacy))
+
+    def test_owned_initial_explorer_pins_binary_and_keeps_frozen_control_roles(self):
+        from sqwdreamer.study_runner import explorer_spec,start_explorer,identifier
+        binary=self.root/'native-serve';binary.write_bytes(b'authored native executable placeholder')
+        template=self.root/'server.json';atomic(template,{'host':'127.0.0.1','port':18000,'lora':['must remove']})
+        cfg=self.config({'models':{'fixture':{'model':'fixture','fingerprint':'fixture-v1','package':str(self.root/'immutable-package')}},
+                         'study':{'manage_initial_worker':True},'training':{'recipe':{'candidate_server':{'binary':str(binary),'config':str(template)}}}})
+        baseline=json.loads(canonical(cfg));baseline['study']['manage_initial_worker']=False
+        self.assertNotEqual(identifier(cfg),identifier(baseline))
+        control=cfg['roles']['critic']['model']
+        spec=explorer_spec(cfg,{'fingerprint':'fixture-v1','options':None},self.root/'worker')
+        self.assertIsNone(spec['options'])
+        self.assertEqual(cfg['roles']['solver']['model'],'__strand_explorer__')
+        self.assertEqual(cfg['roles']['critic']['model'],control)
+        self.assertNotIn('lora',json.loads(Path(spec['config']).read_text()))
+        binary.write_bytes(b'changed executable')
+        with patch('sqwdreamer.workers.start') as launch:
+            with self.assertRaisesRegex(Halt,'binary changed'):start_explorer(spec)
+        launch.assert_not_called()
+        with self.assertRaisesRegex(ValueError,'pinned input'):verify_inputs(baseline)
+
     def test_native_parent_adapter_bytes_are_pinned(self):
         output=self.root/'adapter';output.mkdir()
         asset=output/'projection.sqwlr';asset.write_bytes(b'authored fixture')

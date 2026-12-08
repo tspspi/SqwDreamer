@@ -10,7 +10,7 @@ Local research brief: [docs/idea.md](docs/idea.md), currently ignored by Git.
 
 ## Current readiness and first-run gates
 
-Status reconciled against the implementation on 8 December 2026: 75 local tests
+Status reconciled against the implementation on 8 December 2026: 77 local tests
 pass. Checkboxes below describe their complete requirement; an open compound
 item may already have substantial implementation. Local tests and simulated
 runs do not establish native model quality or hardware capacity.
@@ -39,6 +39,8 @@ runs do not establish native model quality or hardware capacity.
 - [x] Qualify the preserved candidate through a new source-linked native cold original/parent/candidate evaluation and report-only decision after the strict pageout stop; the one-question mechanical check is not evidence of reasoning improvement.
 - [x] Bind native Python job workers to the coordinator package explicitly when embedded outside the checkout; retain worker bootstrap logs and missing-receipt exit metadata without assuming native completion.
 - [ ] Exercise learning-strand handoff and recovery across at least two small cumulative-refit rounds; observation-strand scheduling already has local tests.
+- [x] Add an optional owned worker for first-round exploration, pin the native binary/template, and retain frozen control-role assignments; later rounds can use the same worker template with their parent adapter.
+- [x] Add explicit supplied-question offsets and round strides with recorded source indices and nonoverlapping round slices; preserve existing study identities when these options are unused.
 - [ ] Run a representative collection/training pilot to measure usable batch size, memory, throughput and evaluation reserve before committing to a deadline schedule.
 - [ ] Jointly select the initial topic/condition and bounded run plan before launching the real experiments.
 
@@ -48,9 +50,13 @@ self-approved advancement, activation noise and later full fine-tuning are not
 prerequisites for a first explicitly report-only LoRA experiment. They remain
 open project work rather than silently implied capabilities.
 
-The requested first execution window ends at 12:00 Europe/Vienna on 8 December
-2026. Studies can be extended afterwards; this deadline does not require
-finishing every strand or relaxing selection checks.
+The requested intermediate report is at 12:00 Europe/Vienna on 8 December
+2026. This is a reporting checkpoint, not a shutdown deadline: the agreed pilot
+may continue on the GPU host through the remaining day. Execution allocations
+remain bounded and renewable; completed slots and evidence survive resumption.
+The selected guided-pilot area is engineering arithmetic (circuits/mechanics).
+Concrete batch sizes, iteration counts and the measured launch plan still need
+joint agreement. Topic-free chat and bare-continuation tracks remain separate.
 
 ## 0. Agreed direction
 

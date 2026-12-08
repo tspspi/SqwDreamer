@@ -10,7 +10,8 @@ DEFAULTS = {
     "storage": "runs", "episodes": 128, "branches": 4, "generations": 1, "generation": 0,
     "models": {}, "roles": {},
     "seeding": {"strategy": "concepts", "concepts": ["ratios", "invariants", "geometry", "counting", "logic", "symmetry"], "min_terms": 2, "max_terms": 4, "questions_file": None,
-                "initial_thought": None, "thought_scope": "first_round", "tokenizer_command": None, "min_tokens": 4, "max_tokens": 64},
+                "initial_thought": None, "thought_scope": "first_round", "tokenizer_command": None, "min_tokens": 4, "max_tokens": 64,
+                "supplied_offset": 0, "supplied_round_stride": 0},
     "sampling": {"temperature": 0.8, "top_p": 0.95},
     "limits": {"generated_tokens": 1000000, "evaluation_tokens": 300000, "wall_seconds": 86400,
                "disk_bytes": 20000000000, "timeout_seconds": 600, "max_attempts": 2},
@@ -24,7 +25,7 @@ DEFAULTS = {
     "execution": {"backend": "auto", "reserve_mib": 2048, "max_memory_mib": None},
     "review": {"rubric": "dream-content-v1", "dimensions": ["creative", "technical", "philosophical", "brutal", "moral", "amoral"]},
     "study": {"family": "topic_learning", "class": "guided_learning", "strands": 1, "iterations": 1, "strand": 0, "condition": "baseline", "conditions": {"baseline": {}},
-              "policy": "report_only", "continuation": "none", "cumulative_datasets": []},
+              "policy": "report_only", "continuation": "none", "cumulative_datasets": [], "manage_initial_worker": False},
 }
 MODEL_KEYS = {"url", "model", "variant", "fingerprint", "base_fingerprint", "lora_options", "ara_projection", "bearer_token_env", "bearer_token_file", "package", "candidate_url", "candidate_model", "metadata_files"}
 RECIPE_KEYS = {"validate", "plan", "train", "resume", "receipt", "output_options", "gpu_required", "native_binary_sha256", "candidate_server"}
@@ -181,6 +182,16 @@ def load(path):
         if not cfg["seeding"]["questions_file"]:
             raise ValueError("supplied questions require questions_file")
         cfg["seeding"]["questions_file"] = str((path.parent / cfg["seeding"]["questions_file"]).resolve())
+    for field in ('supplied_offset','supplied_round_stride'):
+        if type(cfg['seeding'][field]) is not int or cfg['seeding'][field]<0:
+            raise ValueError('seeding.'+field+' must be a nonnegative integer')
+    stride=cfg['seeding']['supplied_round_stride']
+    if stride and (strategy!='supplied' or stride<cfg['episodes']):
+        raise ValueError('supplied_round_stride requires supplied questions and must cover the whole batch')
+    if type(cfg['study']['manage_initial_worker']) is not bool:
+        raise ValueError('study.manage_initial_worker must be boolean')
+    if cfg['study']['manage_initial_worker'] and (cfg['purpose']!='learning' or not recipe.get('candidate_server')):
+        raise ValueError('manage_initial_worker requires learning with a native candidate_server')
     if type(cfg['generation']) is not int or cfg['generation'] < 0:
         raise ValueError("generation must be a nonnegative integer")
     for field in ('strands','iterations'):
@@ -208,6 +219,8 @@ def load(path):
     inputs=[p for p in (cfg['evaluation']['suite'],cfg['evaluation']['quarantine'],cfg['evaluation']['approval_questions'],cfg['seeding']['questions_file']) if p]
     inputs.extend(p for source in cfg['study']['cumulative_datasets'] for p in source.values())
     cfg['_input_hashes']={p:file_hash(p) for p in inputs}
+    for p in recipe.get('candidate_server',{}).values():
+        if Path(p).is_file():cfg['_input_hashes'][p]=file_hash(p)
     for model in cfg['models'].values():
         cfg['_input_hashes'].update({p:file_hash(p) for p in model.get('metadata_files',[]) if Path(p).is_file()})
         if model.get('lora_options') and Path(model['lora_options']).is_file():
