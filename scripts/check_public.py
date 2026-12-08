@@ -14,7 +14,7 @@ def issues(name,text):
             address=ipaddress.ip_address(value)
         except ValueError:
             continue
-        if address.is_private and not address.is_loopback and not str(address).startswith(('192.0.2.','198.51.100.','203.0.113.')):
+        if address.is_private and not address.is_loopback and not address.is_unspecified and not str(address).startswith(('192.0.2.','198.51.100.','203.0.113.')):
             result.append('internal network address')
     if re.search(r'\bllm\d+\.ai\b|/(?:usr/)?home/[a-zA-Z][\w.-]*/',text):
         result.append('internal hostname or user path')

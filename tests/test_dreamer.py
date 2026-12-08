@@ -38,6 +38,13 @@ class Workspace(unittest.TestCase):
 
 
 class ConfigTests(Workspace):
+    def test_privacy_checker_distinguishes_wildcard_from_internal_address(self):
+        from scripts.check_public import issues
+        self.assertEqual(issues('worker.py','host="0.0.0.0"'),[])
+        internal='.'.join(map(str,(10,1,2,3)))
+        self.assertIn('internal network address',issues('profile.json',internal))
+        self.assertIn('generated/private artifact',issues('runs/result.json','{}'))
+
     def test_raw_native_http_contract(self):
         model={'url':'http://localhost:12345','model':'fixture','fingerprint':'fixture-v1'}
         response={'model':'fixture','choices':[{'text':'Unfiltered continuation.','finish_reason':'length'}],

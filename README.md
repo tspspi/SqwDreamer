@@ -204,9 +204,7 @@ locations explicitly. Ignore rules do not make a raw checkout archive safe.
 Before each checkpoint, inspect the staged file list and run:
 
 ```sh
-python3.11 scripts/check_public.py
-git diff --cached --check
-git -c commit.gpgsign=false commit --no-gpg-sign -m 'Describe the checkpoint'
+sh scripts/checkpoint.sh 'Describe the checkpoint'
 ```
 
 The staged privacy check is a heuristic, not a guarantee. Never force-add runtime
